@@ -57,7 +57,7 @@
     "reflect-metadata": "^0.1.13",
     "release-it": "^14.11.5",
     "rxjs": "^7.8.1",
-    "semantic-release": "^24.2.0",
+    "semantic-release": "^25.0.9",
     "sinon": "11.1.2",
     "supertest": "^6.3.3",
     "ts-jest": "^29.1.0",

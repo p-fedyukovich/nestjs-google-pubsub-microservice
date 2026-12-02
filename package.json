@@ -1,6 +1,6 @@
 {
   "name": "nestjs-google-pubsub-microservice",
-  "version": "10.1.1",
+  "version": "11.1.0",
   "description": "NestJS Google Cloud Pub/Sub Microservice Transport",
   "author": "Pavel Fediukovich",
   "license": "MIT",
@@ -39,6 +39,8 @@
     "@nestjs/testing": "^11.0.11",
     "@ryansonshine/commitizen": "^4.2.8",
     "@ryansonshine/cz-conventional-changelog": "^3.3.4",
+    "@semantic-release/changelog": "^6.0.3",
+    "@semantic-release/git": "^10.0.1",
     "@types/chai": "^4.2.21",
     "@types/jest": "28.1.8",
     "@types/node": "^20.14.8",
@@ -59,7 +61,7 @@
     "reflect-metadata": "^0.1.13",
     "release-it": "^14.11.5",
     "rxjs": "^7.8.1",
-    "semantic-release": "^24.2.0",
+    "semantic-release": "^25.0.9",
     "sinon": "11.1.2",
     "supertest": "^6.3.3",
     "ts-jest": "^29.1.0",
@@ -153,7 +155,24 @@
           }
         }
       ],
+      [
+        "@semantic-release/changelog",
+        {
+          "changelogFile": "CHANGELOG.md"
+        }
+      ],
       "@semantic-release/npm",
+      [
+        "@semantic-release/git",
+        {
+          "assets": [
+            "package.json",
+            "package-lock.json",
+            "CHANGELOG.md"
+          ],
+          "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+        }
+      ],
       "@semantic-release/github"
     ]
   }

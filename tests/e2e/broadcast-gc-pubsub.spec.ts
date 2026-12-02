@@ -20,6 +20,9 @@ describe('GC PubSub transport', () => {
       strategy: new GCPubSubServer({
         topic: 'broadcast',
         subscription: 'broadcast_subscription_1',
+        // replyBroadcast's stream never completes, so close() would wait out
+        // the default grace period
+        gracePeriod: 0,
         client: {
           apiEndpoint: 'localhost:8681',
           projectId: 'microservice',
@@ -30,6 +33,9 @@ describe('GC PubSub transport', () => {
       strategy: new GCPubSubServer({
         topic: 'broadcast',
         subscription: 'broadcast_subscription_2',
+        // replyBroadcast's stream never completes, so close() would wait out
+        // the default grace period
+        gracePeriod: 0,
         client: {
           apiEndpoint: 'localhost:8681',
           projectId: 'microservice',

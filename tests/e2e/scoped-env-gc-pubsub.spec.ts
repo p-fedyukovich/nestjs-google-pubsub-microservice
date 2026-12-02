@@ -10,6 +10,8 @@ describe('GC PubSub transport: scoped', () => {
 
   describe('useAttributes=false', () => {
     beforeEach(async () => {
+      GCPubSubScopedEnvController.IS_NOTIFIED = false;
+
       const module = await Test.createTestingModule({
         controllers: [GCPubSubScopedEnvController],
       }).compile();

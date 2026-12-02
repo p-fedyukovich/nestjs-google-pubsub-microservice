@@ -10,6 +10,9 @@ describe('GC PubSub transport', () => {
 
   describe('useAttributes=false', () => {
     beforeEach(async () => {
+      GCPubSubController.IS_NOTIFIED = false;
+      GCPubSubController.USE_ATTRIBUTES = false;
+
       const module = await Test.createTestingModule({
         controllers: [GCPubSubController],
       }).compile();
@@ -89,6 +92,9 @@ describe('GC PubSub transport', () => {
 
   describe('useAttributes=true', () => {
     beforeEach(async () => {
+      GCPubSubController.IS_NOTIFIED = false;
+      GCPubSubController.USE_ATTRIBUTES = true;
+
       const module = await Test.createTestingModule({
         controllers: [GCPubSubController],
       }).compile();
@@ -102,7 +108,6 @@ describe('GC PubSub transport', () => {
             apiEndpoint: 'localhost:8681',
             projectId: 'microservice',
           },
-          useAttributes: true,
         }),
       });
       await app.startAllMicroservices();

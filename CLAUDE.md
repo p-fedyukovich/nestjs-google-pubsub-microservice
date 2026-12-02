@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 12, `@google-cloud/pubsub` 4–6, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. The library supports Node 20.19+. CI (PR checks and releases) runs on Node 24. Don't move to Node 26 yet: a `google-auth-library` dependency of `@google-cloud/pubsub` (still present in pubsub 6) reads the removed `buffer.SlowBuffer`, so the test suites crash on load.
+`nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 12, `@google-cloud/pubsub` 4–6, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. The library supports Node 22.12+ (`engines`). Development and CI (PR checks and releases) run on the active Node LTS, set in `.nvmrc` (26); the workflows read it through `node-version-file`. `buffer-equal-constant-time` (via `google-auth-library` → `jws` → `jwa`) crashes on load under Node 26, but `jwa` 2.x only requires it as a fallback when `crypto.timingSafeEqual` is missing, so it is never loaded on Node.
 
 Tests run on Vitest, because NestJS 12 packages are ESM-only and Jest can load them only with `--experimental-vm-modules`. Vitest does not type-check: run `npx tsc -p tsconfig.json --noEmit` (lib + unit specs) and `npx tsc -p tests/tsconfig.json --noEmit` (e2e) for that. Specs are compiled with SWC (`unplugin-swc`) so decorator metadata is emitted. Test globals (`describe`, `it`, `beforeEach`, …) come from Vitest's `globals: true`.
 
@@ -12,7 +12,7 @@ Tests run on Vitest, because NestJS 12 packages are ESM-only and Jest can load t
 
 ```bash
 npm run build          # tsc -p tsconfig.build.json → dist/ (excludes *.spec.ts; only dist/ is published via "files")
-npm run lint           # eslint --fix over lib/**/*.ts
+npm run lint           # eslint --fix over lib/**/*.ts (flat config in eslint.config.mjs)
 npm run format         # prettier over all .ts
 npm test               # unit tests: vitest (vitest.config.mts), lib/**/*.spec.ts colocated with sources
 npm run test:e2e       # e2e tests in tests/e2e (tests/vitest.e2e.config.mts, files run sequentially; needs Pub/Sub emulator, see below)
@@ -47,12 +47,13 @@ All library code is in `lib/`. `lib/index.ts` is the public API surface. `gc-pub
 
 Defaults for every option are in `gc-pubsub.constants.ts`. The README options table is the user-facing documentation, so update it when you add an option to `GCPubSubOptions`.
 
-E2E fixtures: `tests/src/*.controller.ts` are HTTP controllers that wrap a `GCPubSubClient`. The `tests/e2e/*.spec.ts` specs start a Nest app with `GCPubSubServer` connected as a microservice and drive it over HTTP using supertest. Assertions use `chai`'s `expect` (imported explicitly), not Vitest's. Vitest has no `done` callback, so write async tests with `async`/`await`.
+E2E fixtures: `tests/src/*.controller.ts` are HTTP controllers that wrap a `GCPubSubClient`. The `tests/e2e/*.spec.ts` specs start a Nest app with `GCPubSubServer` connected as a microservice and drive it over HTTP using supertest. Assertions use chai-style chains (`expect(x).to.be.true`, `.to.eql(...)`) on Vitest's global `expect`, which is built on chai; `chai` itself is not a dependency. Vitest has no `done` callback, so write async tests with `async`/`await`.
 
 ## Conventions
 
-- Commits must follow Conventional Commits (commitlint, Angular preset, enforced by a husky `commit-msg` hook). `npm run cm` opens commitizen. A pre-commit hook runs prettier on staged `.ts` files.
-- Releases are automated: semantic-release runs on push to `master` (`.github/workflows/release.yml`, config in the `release` section of `package.json`). The commit type decides the version bump: `feat` → minor, `fix` and `build(deps)` → patch. Other types (`ci`, `chore`, `docs`, `build` without `deps`, …) don't release. Choose commit types with that in mind.
+- Commits must follow Conventional Commits (commitlint, Angular preset, enforced by the husky `commit-msg` hook in `.husky/`). `npm run cm` opens commitizen. The husky pre-commit hook runs prettier on staged `.ts` files through lint-staged.
+- Releases are automated: semantic-release runs on push to `master` (`.github/workflows/release.yml`, config in the `release` section of `package.json`). The commit type decides the version bump: a breaking change (`!` or a `BREAKING CHANGE:` footer, any type) → major, `feat` → minor, `fix` and `build(deps)` → patch. The explicit breaking rule in `releaseRules` is required: without it the custom `build(deps)` rule would turn a breaking `build(deps)` commit into a patch. Other types (`ci`, `chore`, `docs`, `build` without `deps`, …) don't release. Choose commit types with that in mind.
+- semantic-release and its plugins are not devDependencies: the npm CLI bundled in `@semantic-release/npm` carries vulnerable `tar`/`minimatch` copies that `npm audit` reports and `overrides` cannot replace. `release.yml` runs them through `npx -p` with pinned versions; bump those pins there.
 - After each release, semantic-release itself commits `package.json`, `package-lock.json` and `CHANGELOG.md` back to `master` as `chore(release): X.Y.Z [skip ci]`. Don't edit `version` or `CHANGELOG.md` by hand.
 - Never write the literal skip markers (`[skip ci]`, `[ci skip]`, `[no ci]`) anywhere in your own commit messages, including the body. GitHub skips all workflows for that commit, so a PR gets no checks.
 - Release auth uses no long-lived secrets. npm publishes through trusted publishing (OIDC), set up on npmjs.com for `release.yml`. GitHub access uses the job's built-in `GITHUB_TOKEN`. The job needs `permissions` with `contents`, `issues`, `pull-requests` write and `id-token: write`. Renaming `release.yml` breaks npm publishing until the trusted publisher on npmjs.com is updated.

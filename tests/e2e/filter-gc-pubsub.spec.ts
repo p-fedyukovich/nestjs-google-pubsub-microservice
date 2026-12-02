@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PubSub } from '@google-cloud/pubsub';
-import { expect } from 'chai';
 import request from 'supertest';
 import { GCPubSubServer } from '../../lib';
 import { GCPubSubFilterController } from '../src/gc-pubsub-filter.controller';

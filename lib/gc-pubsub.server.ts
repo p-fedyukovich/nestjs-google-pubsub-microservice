@@ -176,7 +176,7 @@ export class GCPubSubServer
     let rawMessage;
     try {
       rawMessage = JSON.parse(data.toString());
-    } catch (error: any) {
+    } catch {
       this.logger.error(
         `Unsupported JSON message data format for message '${message.id}'`,
       );
@@ -232,7 +232,9 @@ export class GCPubSubServer
     const publish = <T>(data: T) =>
       this.sendMessage(data, attributes.replyTo, correlationId);
 
-    response$ && this.send(response$, publish);
+    if (response$) {
+      this.send(response$, publish);
+    }
   }
 
   public async sendMessage<T = any>(

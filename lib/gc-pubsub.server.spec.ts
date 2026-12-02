@@ -1,4 +1,3 @@
-import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { GCPubSubServer } from './gc-pubsub.server';
 import { NO_MESSAGE_HANDLER } from '@nestjs/microservices/constants';
@@ -198,7 +197,7 @@ describe('GCPubSubServer', () => {
     it('should send NO_MESSAGE_HANDLER error if key does not exists in handlers object', async () => {
       await server.handleMessage({
         ackId: 'id',
-        // @ts-ignore
+        // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
         attributes: {
           replyTo: 'replyTo',
@@ -233,7 +232,7 @@ describe('GCPubSubServer', () => {
       });
       await server.handleMessage({
         ackId: 'id',
-        // @ts-ignore
+        // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
         attributes: {},
         id: 'id',
@@ -250,7 +249,7 @@ describe('GCPubSubServer', () => {
     it('should return undefined when data is not in JSON format', async () => {
       const result = await server.handleMessage({
         ackId: 'id',
-        // @ts-ignore
+        // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
         attributes: {},
         id: 'id',

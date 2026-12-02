@@ -6,12 +6,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v3
+      - name: Use Node.js from .nvmrc
+        uses: actions/setup-node@v7
         with:
-          node-version: 24.x
+          node-version-file: .nvmrc
 
       - name: Install dependencies
         run: npm ci
@@ -22,11 +22,8 @@ jobs:
       - name: Run Unit Tests
         run: npm test
 
-      - name: Upload Code Coverage
-        uses: codecov/codecov-action@v3.1.0
-
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-artifacts
           path: .
@@ -38,15 +35,15 @@ jobs:
       PUBSUB_EMULATOR_HOST: localhost:8681
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build-artifacts
           path: .
 
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v3
+      - name: Use Node.js from .nvmrc
+        uses: actions/setup-node@v7
         with:
-          node-version: 24.x
+          node-version-file: .nvmrc
 
       - name: Install dependencies
         run: npm ci

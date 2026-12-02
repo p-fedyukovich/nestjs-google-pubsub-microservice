@@ -1,4 +1,3 @@
-import { expect } from 'chai';
 import { GCPubSubContext } from './gc-pubsub.context';
 
 describe('GCPubSubContext', () => {

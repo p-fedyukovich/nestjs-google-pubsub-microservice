@@ -2,7 +2,7 @@ import { GCPubSubServer } from '../../lib';
 import { INestApplication } from '@nestjs/common';
 import { GCPubSubBroadcastController } from '../src/gc-pubsub-broadcast.controller';
 import { Test } from '@nestjs/testing';
-import * as request from 'supertest';
+import request from 'supertest';
 
 describe('GC PubSub transport', () => {
   let server;

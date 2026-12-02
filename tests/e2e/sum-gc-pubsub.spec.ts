@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { expect } from 'chai';
-import * as request from 'supertest';
+import request from 'supertest';
 import { GCPubSubServer } from '../../lib';
 import { GCPubSubController } from '../src/gc-pubsub.controller';
 
@@ -77,16 +77,10 @@ describe('GC PubSub transport', () => {
         .expect(200, '15');
     });
 
-    it(`/POST (event notification)`, (done) => {
-      request(server)
-        .post('/notify')
-        .send([1, 2, 3, 4, 5])
-        .end(() => {
-          setTimeout(() => {
-            expect(GCPubSubController.IS_NOTIFIED).to.be.true;
-            done();
-          }, 1000);
-        });
+    it(`/POST (event notification)`, async () => {
+      await request(server).post('/notify').send([1, 2, 3, 4, 5]);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(GCPubSubController.IS_NOTIFIED).to.be.true;
     });
 
     afterEach(async () => {
@@ -163,16 +157,10 @@ describe('GC PubSub transport', () => {
         .expect(200, '15');
     });
 
-    it(`/POST (event notification)`, (done) => {
-      request(server)
-        .post('/notify')
-        .send([1, 2, 3, 4, 5])
-        .end(() => {
-          setTimeout(() => {
-            expect(GCPubSubController.IS_NOTIFIED).to.be.true;
-            done();
-          }, 1000);
-        });
+    it(`/POST (event notification)`, async () => {
+      await request(server).post('/notify').send([1, 2, 3, 4, 5]);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(GCPubSubController.IS_NOTIFIED).to.be.true;
     });
 
     afterEach(async () => {

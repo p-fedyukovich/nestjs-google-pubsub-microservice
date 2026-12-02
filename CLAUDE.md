@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 12, `@google-cloud/pubsub` 4–6, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. The library supports Node 20.19+. CI (PR checks and releases) runs on Node 24. Don't move to Node 26 yet: a `google-auth-library` dependency of `@google-cloud/pubsub` (still present in pubsub 6) reads the removed `buffer.SlowBuffer`, so the test suites crash on load.
 
-NestJS 12 packages are ESM-only. Jest 30 loads them through `require(esm)`, which needs Node 24.9+ and `--experimental-vm-modules`. The `test*` npm scripts pass this flag, so run Jest through them (or through `node --experimental-vm-modules node_modules/jest/bin/jest.js`). A bare `npx jest` fails with "Must use import to load ES Module".
+Tests run on Vitest, because NestJS 12 packages are ESM-only and Jest can load them only with `--experimental-vm-modules`. Vitest does not type-check: run `npx tsc -p tsconfig.json --noEmit` (lib + unit specs) and `npx tsc -p tests/tsconfig.json --noEmit` (e2e) for that. Specs are compiled with SWC (`unplugin-swc`) so decorator metadata is emitted. Test globals (`describe`, `it`, `beforeEach`, …) come from Vitest's `globals: true`.
 
 ## Commands
 
@@ -14,8 +14,8 @@ NestJS 12 packages are ESM-only. Jest 30 loads them through `require(esm)`, whic
 npm run build          # tsc -p tsconfig.build.json → dist/ (excludes *.spec.ts; only dist/ is published via "files")
 npm run lint           # eslint --fix over lib/**/*.ts
 npm run format         # prettier over all .ts
-npm test               # unit tests: jest, rootDir=lib, *.spec.ts colocated with sources
-npm run test:e2e       # e2e tests in tests/e2e (needs Pub/Sub emulator, see below)
+npm test               # unit tests: vitest (vitest.config.mts), lib/**/*.spec.ts colocated with sources
+npm run test:e2e       # e2e tests in tests/e2e (tests/vitest.e2e.config.mts, files run sequentially; needs Pub/Sub emulator, see below)
 ```
 
 Run a single test file or test case:
@@ -47,7 +47,7 @@ All library code is in `lib/`. `lib/index.ts` is the public API surface. `gc-pub
 
 Defaults for every option are in `gc-pubsub.constants.ts`. The README options table is the user-facing documentation, so update it when you add an option to `GCPubSubOptions`.
 
-E2E fixtures: `tests/src/*.controller.ts` are HTTP controllers that wrap a `GCPubSubClient`. The `tests/e2e/*.spec.ts` specs start a Nest app with `GCPubSubServer` connected as a microservice and drive it over HTTP using supertest. Assertions use `chai`'s `expect`, not Jest's.
+E2E fixtures: `tests/src/*.controller.ts` are HTTP controllers that wrap a `GCPubSubClient`. The `tests/e2e/*.spec.ts` specs start a Nest app with `GCPubSubServer` connected as a microservice and drive it over HTTP using supertest. Assertions use `chai`'s `expect` (imported explicitly), not Vitest's. Vitest has no `done` callback, so write async tests with `async`/`await`.
 
 ## Conventions
 

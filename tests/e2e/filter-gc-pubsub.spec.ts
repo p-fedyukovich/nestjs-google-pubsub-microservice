@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PubSub } from '@google-cloud/pubsub';
 import { expect } from 'chai';
-import * as request from 'supertest';
+import request from 'supertest';
 import { GCPubSubServer } from '../../lib';
 import { GCPubSubFilterController } from '../src/gc-pubsub-filter.controller';
 
@@ -45,15 +45,10 @@ describe('GC PubSub transport: subscription filter', () => {
     await app.close();
   });
 
-  it('should receive messages whose attributes match the filter', (done) => {
-    request(server)
-      .post('/emit-matched')
-      .end(() => {
-        setTimeout(() => {
-          expect(GCPubSubFilterController.MATCHED_RECEIVED).to.be.true;
-          done();
-        }, 1000);
-      });
+  it('should receive messages whose attributes match the filter', async () => {
+    await request(server).post('/emit-matched');
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(GCPubSubFilterController.MATCHED_RECEIVED).to.be.true;
   });
 
   it('should create the subscription with the configured filter expression', async () => {

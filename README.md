@@ -28,7 +28,7 @@ $ npm i --save @google-cloud/pubsub nestjs-google-pubsub-microservice
 | 11.x                                | 11     | 4                      |
 | 10.x                                | 10     | 4                      |
 
-Version 12.x requires Node.js 20.19+ (the minimum for NestJS 12). `@google-cloud/pubsub` 6 itself requires Node.js 22+.
+Version 12.x requires Node.js 22.12+.
 
 #### Overview
 

@@ -102,6 +102,10 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
     <td><code>scopedEnvKey</code></td>
     <td>Scope topics and subscriptions to avoid losing messages when several people are working on the same code base. Will prefixes topics and subscriptions with this key (read more <a href="https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/pull/29" rel="nofollow" target="_blank">here</a>)</td>
   </tr>
+  <tr>
+    <td><code>gracePeriod</code></td>
+    <td>Only applicable for server. On <code>close()</code>, after it stops receiving messages, the server waits up to this many milliseconds for the requests and events being handled to finish and publish their replies (default: <code>10000</code>)</td>
+  </tr>
 </table>
 
 #### Client

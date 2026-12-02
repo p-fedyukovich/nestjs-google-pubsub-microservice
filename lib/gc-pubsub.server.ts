@@ -5,6 +5,7 @@ import {
   PubSub,
   SubscriberOptions,
   Subscription,
+  Topic,
 } from '@google-cloud/pubsub';
 import { Observable } from 'rxjs';
 import {
@@ -14,7 +15,7 @@ import {
   Server,
 } from '@nestjs/microservices';
 import { Logger } from '@nestjs/common';
-import { isString, isUndefined } from '@nestjs/common/utils/shared.utils';
+import { isUndefined } from '@nestjs/common/utils/shared.utils';
 
 import { GCPubSubOptions } from './gc-pubsub.interface';
 import {
@@ -45,7 +46,7 @@ export class GCPubSubServer
   protected readonly subscriptionName: string;
   protected readonly subscriberConfig: SubscriberOptions;
   protected readonly noAck: boolean;
-  protected readonly replyTopics: Set<string>;
+  protected readonly replyTopics: Map<string, Topic>;
   protected readonly init: boolean;
   protected readonly checkExistence: boolean;
   protected readonly scopedEnvKey: string | null;
@@ -85,7 +86,7 @@ export class GCPubSubServer
 
     this.subscriptionFilter = this.options.subscriptionFilter;
 
-    this.replyTopics = new Set();
+    this.replyTopics = new Map();
 
     this.initializeSerializer(options);
     this.initializeDeserializer(options);
@@ -159,10 +160,14 @@ export class GCPubSubServer
   public async close() {
     await closeSubscription(this.subscription);
 
+    // Let the handlers in flight finish and publish their replies before
+    // the reply topics are flushed and the client is closed.
+    await this.waitForHandlersInFlight(this.options.gracePeriod);
+
     await Promise.all(
-      Array.from(this.replyTopics.values()).map((replyTopic) => {
-        return flushTopic(this.client.topic(replyTopic));
-      }),
+      Array.from(this.replyTopics.values()).map((replyTopic) =>
+        flushTopic(replyTopic),
+      ),
     );
 
     this.replyTopics.clear();
@@ -194,9 +199,7 @@ export class GCPubSubServer
       packet = this.deserializer.deserialize(rawMessage) as IncomingRequest;
     }
 
-    const pattern = isString(packet.pattern)
-      ? packet.pattern
-      : JSON.stringify(packet.pattern);
+    const pattern = this.getPatternAsString(packet.pattern);
     const correlationId = packet.id;
 
     const context = new GCPubSubContext([message, pattern]);
@@ -205,13 +208,23 @@ export class GCPubSubServer
       return this.handleEvent(pattern, packet, context);
     }
 
+    try {
+      this.assertValidPacketId(correlationId);
+    } catch (err) {
+      this.logger.error(err);
+      return;
+    }
+
+    if (!attributes.replyTo) {
+      this.logger.error(
+        `Request '${message.id}' has no replyTo attribute, so it can't be answered`,
+      );
+      return;
+    }
+
     const handler = this.getHandlerByPattern(pattern);
 
     if (!handler) {
-      if (!attributes.replyTo) {
-        return;
-      }
-
       const status = 'error';
       const noHandlerPacket = {
         id: correlationId,
@@ -225,16 +238,20 @@ export class GCPubSubServer
       );
     }
 
-    const response$ = this.transformToObservable(
-      await handler(packet.data, context),
-    ) as Observable<any>;
-
     const publish = <T>(data: T) =>
       this.sendMessage(data, attributes.replyTo, correlationId);
 
-    if (response$) {
-      this.send(response$, publish);
-    }
+    // handleRequest runs the processing hooks and answers a rejected handler
+    // with an error. It returns a promise (typed as void) that rejects with
+    // the handler's error, so the message is still nacked under noAck.
+    return this.handleRequest(
+      context,
+      async () =>
+        this.transformToObservable(
+          await handler(packet.data, context),
+        ) as Observable<any>,
+      publish,
+    );
   }
 
   public async sendMessage<T = any>(
@@ -248,11 +265,14 @@ export class GCPubSubServer
       message as unknown as OutgoingResponse,
     );
 
-    this.replyTopics.add(replyTo);
+    let topic = this.replyTopics.get(replyTo);
+    if (!topic) {
+      topic = this.client.topic(replyTo, this.publisherConfig);
+      // Kept so that close() flushes the same instance that batched the reply
+      this.replyTopics.set(replyTo, topic);
+    }
 
-    await this.client
-      .topic(replyTo, this.publisherConfig)
-      .publishMessage({ json: outgoingResponse, attributes: { id } });
+    await topic.publishMessage({ json: outgoingResponse, attributes: { id } });
   }
 
   public async createIfNotExists(create: () => Promise<any>) {

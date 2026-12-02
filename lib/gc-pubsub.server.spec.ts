@@ -17,7 +17,10 @@ describe('GCPubSubServer', () => {
   const objectToMap = (obj: any) =>
     new Map(Object.keys(obj).map((key) => [key, obj[key]]) as any);
 
-  const createMockMessage = (data: any, attributes: any = {}): Message => ({
+  const createMockMessage = (
+    data: any,
+    attributes: any = { replyTo: 'replyTo' },
+  ): Message => ({
     ackId: 'id',
     // @ts-expect-error - Mock message for testing
     publishTime: new Date(),
@@ -180,6 +183,18 @@ describe('GCPubSubServer', () => {
     it('should close() pubsub', () => {
       expect(pubsub.close.called).to.be.true;
     });
+
+    it('should flush the topic instances that published replies', async () => {
+      server = getInstance({});
+      await server.listen(() => {});
+      await server.sendMessage({}, 'replyTo', '1');
+      // A topic created after the reply holds none of its batches
+      const otherTopic = { flush: sandbox.stub().callsFake((cb) => cb()) };
+      pubsub.topic.returns(otherTopic);
+      await server.close();
+      expect(topicMock.flush.calledOnce).to.be.true;
+      expect(otherTopic.flush.called).to.be.false;
+    });
   });
 
   describe('handleMessage', () => {
@@ -234,7 +249,7 @@ describe('GCPubSubServer', () => {
         ackId: 'id',
         // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
-        attributes: {},
+        attributes: { replyTo: 'replyTo' },
         id: 'id',
         received: 0,
         deliveryAttempt: 1,
@@ -244,6 +259,29 @@ describe('GCPubSubServer', () => {
         data: Buffer.from(JSON.stringify(msg)),
       });
       expect(handler.calledOnce).to.be.true;
+    });
+
+    it('should not call handler when the request has no replyTo attribute', async () => {
+      const handler = sinon.spy();
+      (server as any).messageHandlers = objectToMap({
+        [msg.pattern]: handler as any,
+      });
+      await server.handleMessage(createMockMessage(msg, {}));
+      expect(handler.called).to.be.false;
+      expect(server['replyTopics'].size).to.eq(0);
+    });
+
+    it('should not throw when the pattern cannot be serialized', async () => {
+      let pattern: any = [];
+      for (let i = 0; i < 100000; i++) {
+        pattern = [pattern];
+      }
+      (server as any).deserializer = {
+        deserialize: () => ({ pattern, data: 1 }),
+      };
+      await server.handleMessage(
+        createMockMessage({ pattern: 'x', data: 1 }, {}),
+      );
     });
 
     it('should return undefined when data is not in JSON format', async () => {
@@ -297,6 +335,22 @@ describe('GCPubSubServer', () => {
       await simulateMessageEvent(server, message);
 
       expect(nackSpy.calledOnce).to.be.true;
+    });
+
+    it('should answer the requester with an error when the handler rejects', async () => {
+      server = getInstance({ noAck: true });
+      await server.listen(() => {});
+
+      (server as any).messageHandlers = objectToMap({
+        [msg.pattern]: sinon.stub().rejects(new Error('Handler failed')),
+      });
+
+      await simulateMessageEvent(server, createMockMessage(msg));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const reply = topicMock.publishMessage.lastCall?.args[0];
+      expect(reply?.json).to.include({ id: msg.id, isDisposed: true });
+      expect(reply?.json.err).to.include({ status: 'error' });
     });
 
     it('should not auto acknowledge message when noAck is false and message handling succeeded', async () => {
@@ -362,7 +416,7 @@ describe('GCPubSubServer', () => {
         const correlationId = '0';
 
         await server.sendMessage(message, replyTo, correlationId);
-        expect(Array.from(server['replyTopics'].values())).to.deep.eq(['test']);
+        expect(Array.from(server['replyTopics'].keys())).to.deep.eq(['test']);
       });
     });
   });

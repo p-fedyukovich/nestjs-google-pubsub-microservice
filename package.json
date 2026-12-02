@@ -24,6 +24,7 @@
     "format": "prettier --write \"**/*.ts\"",
     "lint": "eslint 'lib/**/*.ts' --fix",
     "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
     "test:e2e": "vitest run --config ./tests/vitest.e2e.config.mts",
     "test:e2e:dev": "vitest --config ./tests/vitest.e2e.config.mts",
     "cm": "cz",

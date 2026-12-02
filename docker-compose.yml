@@ -1,5 +1,3 @@
-version: '3.3'
-
 services:
   pubsub:
     image: gcr.io/google.com/cloudsdktool/cloud-sdk:416.0.0-emulators

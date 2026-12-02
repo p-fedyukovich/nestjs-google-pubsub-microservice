@@ -338,6 +338,13 @@ describe('GCPubSubClient', () => {
         expect(message.attributes.pattern).to.be.eql(pattern);
         expect(message.attributes.id).to.be.not.empty;
       });
+
+      it('should send an object pattern as a string attribute', () => {
+        client['publish']({ pattern: { cmd: 'sum' }, data: 'data' }, () => {});
+
+        const message = topicMock.publishMessage.getCall(0).args[0];
+        expect(message.attributes.pattern).to.be.eq('{"cmd":"sum"}');
+      });
     });
   });
 

@@ -224,7 +224,8 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
               json: serializedPacket.data,
               attributes: {
                 replyTo: this.replyTopicName,
-                pattern: serializedPacket.pattern,
+                // Attributes must be strings, as in dispatchEvent
+                pattern: this.normalizePattern(serializedPacket.pattern),
                 id: serializedPacket.id,
               },
             })

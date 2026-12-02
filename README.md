@@ -104,7 +104,7 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
   </tr>
   <tr>
     <td><code>gracePeriod</code></td>
-    <td>Only applicable for server. On <code>close()</code>, after it stops receiving messages, the server waits up to this many milliseconds for the requests and events being handled to finish and publish their replies (default: <code>10000</code>)</td>
+    <td>Only applicable for server. On <code>close()</code>, the server stops dispatching messages and waits up to this many milliseconds for the requests and events being handled to finish, publish their replies and be acknowledged, before it closes the subscription. Messages received meanwhile are redelivered, possibly to another instance (default: <code>10000</code>)</td>
   </tr>
 </table>
 

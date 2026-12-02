@@ -58,6 +58,10 @@ export class GCPubSubServer
 
   protected client: PubSub | null = null;
   protected subscription: Subscription | null = null;
+  // Set by close(): messages received from then on are not dispatched
+  protected isClosing = false;
+  // Dispatched messages that are not acked or nacked yet
+  protected readonly messagesInFlight = new Set<Promise<void>>();
 
   constructor(protected readonly options: GCPubSubOptions) {
     super();
@@ -93,6 +97,7 @@ export class GCPubSubServer
   }
 
   public async listen(callback: () => void) {
+    this.isClosing = false;
     this.client = this.createClient();
     const topic = this.client.topic(this.topicName);
 
@@ -138,31 +143,76 @@ export class GCPubSubServer
     this.pendingEventListeners = [];
 
     this.subscription
-      .on('message', async (message: Message) => {
-        try {
-          await this.handleMessage(message);
-          if (this.noAck) {
-            message.ack();
-          }
-        } catch (err: any) {
-          if (this.noAck) {
-            message.nack();
-          }
-
-          this.logger.error(err);
+      .on('message', (message: Message) => {
+        if (this.isClosing) {
+          // Neither acked nor nacked: closing the subscription nacks it, so
+          // Pub/Sub redelivers it, possibly to another instance
+          return;
         }
+        const settled = this.processMessage(message).finally(() =>
+          this.messagesInFlight.delete(settled),
+        );
+        this.messagesInFlight.add(settled);
+        return settled;
       })
       .on('error', (err: any) => this.logger.error(err));
 
     callback();
   }
 
-  public async close() {
-    await closeSubscription(this.subscription);
+  /**
+   * Handles a message and, under noAck, acks or nacks it.
+   */
+  protected async processMessage(message: Message) {
+    try {
+      await this.handleMessage(message);
+      if (this.noAck) {
+        message.ack();
+      }
+    } catch (err: any) {
+      if (this.noAck) {
+        message.nack();
+      }
 
-    // Let the handlers in flight finish and publish their replies before
-    // the reply topics are flushed and the client is closed.
+      this.logger.error(err);
+    }
+  }
+
+  /**
+   * Resolves once every dispatched message has been acked or nacked, or
+   * after `timeout` milliseconds, whichever comes first.
+   */
+  protected async waitForMessagesInFlight(timeout: number) {
+    if (this.messagesInFlight.size === 0) {
+      return;
+    }
+    let timer: NodeJS.Timeout;
+    await Promise.race([
+      Promise.allSettled(this.messagesInFlight),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, Math.max(timeout, 0));
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  public async close() {
+    // Stop dispatching messages, then let the handlers in flight finish and
+    // publish their replies while the subscription is still open. Closing it
+    // first would nack the messages being handled (the default close
+    // behavior of @google-cloud/pubsub), so they would be redelivered and
+    // handled twice even though their handlers completed.
+    this.isClosing = true;
+    const deadline =
+      Date.now() + this.normalizeGracePeriod(this.options.gracePeriod);
     await this.waitForHandlersInFlight(this.options.gracePeriod);
+    // A message is acked only after handleMessage resolves, which can be
+    // later than its handler counts as finished. Wait for those acks within
+    // the same grace period, so a handler that never settles can't block.
+    await this.waitForMessagesInFlight(deadline - Date.now());
+
+    // Flushes the acks of the handled messages and nacks the rest
+    await closeSubscription(this.subscription);
 
     await Promise.all(
       Array.from(this.replyTopics.values()).map((replyTopic) =>
@@ -242,16 +292,24 @@ export class GCPubSubServer
       this.sendMessage(data, attributes.replyTo, correlationId);
 
     // handleRequest runs the processing hooks and answers a rejected handler
-    // with an error. It returns a promise (typed as void) that rejects with
-    // the handler's error, so the message is still nacked under noAck.
-    return this.handleRequest(
-      context,
-      async () =>
-        this.transformToObservable(
-          await handler(packet.data, context),
-        ) as Observable<any>,
-      publish,
-    );
+    // with an error. It returns a promise (typed as void) that then rejects
+    // with the handler's error.
+    try {
+      await this.handleRequest(
+        context,
+        async () =>
+          this.transformToObservable(
+            await handler(packet.data, context),
+          ) as Observable<any>,
+        publish,
+      );
+    } catch (err) {
+      // The requester has already been answered with an error, so the
+      // request is settled and is acked under noAck. A redelivery would run
+      // the handler again and publish another reply for an id the requester
+      // no longer waits for, and the client nacks such replies.
+      this.logger.error(err);
+    }
   }
 
   public async sendMessage<T = any>(

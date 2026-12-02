@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 11, `@google-cloud/pubsub` 4, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. CI (PR checks and releases) runs on Node 24. Don't move to Node 26 yet: a `google-auth-library` dependency of `@google-cloud/pubsub` 4 reads the removed `buffer.SlowBuffer`, so the test suites crash on load.
+`nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 12, `@google-cloud/pubsub` 4–6, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. The library supports Node 20.19+. CI (PR checks and releases) runs on Node 24. Don't move to Node 26 yet: a `google-auth-library` dependency of `@google-cloud/pubsub` (still present in pubsub 6) reads the removed `buffer.SlowBuffer`, so the test suites crash on load.
+
+NestJS 12 packages are ESM-only. Jest 30 loads them through `require(esm)`, which needs Node 24.9+ and `--experimental-vm-modules`. The `test*` npm scripts pass this flag, so run Jest through them (or through `node --experimental-vm-modules node_modules/jest/bin/jest.js`). A bare `npx jest` fails with "Must use import to load ES Module".
 
 ## Commands
 
@@ -19,8 +21,8 @@ npm run test:e2e       # e2e tests in tests/e2e (needs Pub/Sub emulator, see bel
 Run a single test file or test case:
 
 ```bash
-npx jest lib/gc-pubsub.server.spec.ts -t "handleMessage"
-npx jest --config ./tests/jest-e2e.json tests/e2e/sum-gc-pubsub.spec.ts
+npm test -- lib/gc-pubsub.server.spec.ts -t "handleMessage"
+npm run test:e2e -- tests/e2e/sum-gc-pubsub.spec.ts
 ```
 
 E2E tests need the Pub/Sub emulator on `localhost:8681`:

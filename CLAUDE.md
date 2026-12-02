@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 11, `@google-cloud/pubsub` 4, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. CI runs on Node 20.
+`nestjs-google-pubsub-microservice` is a published npm library: a custom NestJS microservice transport for Google Cloud Pub/Sub. It ships a server strategy (`GCPubSubServer`) and a client proxy (`GCPubSubClient`). NestJS 11, `@google-cloud/pubsub` 4, and `rxjs` are **peer dependencies**. They appear only in `devDependencies` and must not be moved to `dependencies`. CI (PR checks and releases) runs on Node 24. Don't move to Node 26 yet: a `google-auth-library` dependency of `@google-cloud/pubsub` 4 reads the removed `buffer.SlowBuffer`, so the test suites crash on load.
 
 ## Commands
 
@@ -26,10 +26,10 @@ npx jest --config ./tests/jest-e2e.json tests/e2e/sum-gc-pubsub.spec.ts
 E2E tests need the Pub/Sub emulator on `localhost:8681`:
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-The e2e controllers set `apiEndpoint: 'localhost:8681'` and `projectId: 'microservice'` directly. CI also sets `PUBSUB_EMULATOR_HOST=localhost:8681`.
+The emulator image in `docker-compose.yml` is pinned to a specific `google-cloud-cli:<version>-emulators` tag. Google removes old tags over time, so if the pull fails with `not found`, bump the tag to a current one. The e2e controllers set `apiEndpoint: 'localhost:8681'` and `projectId: 'microservice'` directly. CI also sets `PUBSUB_EMULATOR_HOST=localhost:8681`.
 
 ## Architecture
 
@@ -50,5 +50,8 @@ E2E fixtures: `tests/src/*.controller.ts` are HTTP controllers that wrap a `GCPu
 ## Conventions
 
 - Commits must follow Conventional Commits (commitlint, Angular preset, enforced by a husky `commit-msg` hook). `npm run cm` opens commitizen. A pre-commit hook runs prettier on staged `.ts` files.
-- Releases are automated: semantic-release runs on push to `master` and publishes to npm. The commit type decides the version bump (`feat` → minor, `fix` and `build(deps)` → patch), so choose commit types with that in mind. Don't edit `version` in `package.json` by hand.
+- Releases are automated: semantic-release runs on push to `master` (`.github/workflows/release.yml`, config in the `release` section of `package.json`). The commit type decides the version bump: `feat` → minor, `fix` and `build(deps)` → patch. Other types (`ci`, `chore`, `docs`, `build` without `deps`, …) don't release. Choose commit types with that in mind.
+- After each release, semantic-release itself commits `package.json`, `package-lock.json` and `CHANGELOG.md` back to `master` as `chore(release): X.Y.Z [skip ci]`. Don't edit `version` or `CHANGELOG.md` by hand.
+- Never write the literal skip markers (`[skip ci]`, `[ci skip]`, `[no ci]`) anywhere in your own commit messages, including the body. GitHub skips all workflows for that commit, so a PR gets no checks.
+- Release auth uses no long-lived secrets. npm publishes through trusted publishing (OIDC), set up on npmjs.com for `release.yml`. GitHub access uses the job's built-in `GITHUB_TOKEN`. The job needs `permissions` with `contents`, `issues`, `pull-requests` write and `id-token: write`. Renaming `release.yml` breaks npm publishing until the trusted publisher on npmjs.com is updated.
 - TypeScript has `strict: true` but `strictNullChecks: false`.

@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { expect } from 'chai';
-import * as request from 'supertest';
+import request from 'supertest';
 import { GCPubSubServer } from '../../lib';
 import { GCPubSubScopedEnvController } from '../src/gc-pubsub-scoped-env.controller';
 
@@ -11,6 +10,8 @@ describe('GC PubSub transport: scoped', () => {
 
   describe('useAttributes=false', () => {
     beforeEach(async () => {
+      GCPubSubScopedEnvController.IS_NOTIFIED = false;
+
       const module = await Test.createTestingModule({
         controllers: [GCPubSubScopedEnvController],
       }).compile();
@@ -37,15 +38,10 @@ describe('GC PubSub transport: scoped', () => {
       return request(server).post('/rpc').expect(200, 'scoped RPC');
     });
 
-    it('/POST (event notification)', (done) => {
-      request(server)
-        .post('/notify')
-        .end(() => {
-          setTimeout(() => {
-            expect(GCPubSubScopedEnvController.IS_NOTIFIED).to.be.true;
-            done();
-          }, 1000);
-        });
+    it('/POST (event notification)', async () => {
+      await request(server).post('/notify');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(GCPubSubScopedEnvController.IS_NOTIFIED).to.be.true;
     });
 
     afterEach(async () => {

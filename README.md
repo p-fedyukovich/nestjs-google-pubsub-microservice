@@ -20,6 +20,16 @@ To start building Pub/Sub-based microservices, first install the required packag
 $ npm i --save @google-cloud/pubsub nestjs-google-pubsub-microservice
 ```
 
+#### Compatibility
+
+| `nestjs-google-pubsub-microservice` | NestJS | `@google-cloud/pubsub` |
+| ----------------------------------- | ------ | ---------------------- |
+| 12.x                                | 12     | 4, 5, 6                |
+| 11.x                                | 11     | 4                      |
+| 10.x                                | 10     | 4                      |
+
+Version 12.x requires Node.js 22.12+.
+
 #### Overview
 
 To use the Pub/Sub transporter, pass the following options object to the `createMicroservice()` method:
@@ -58,7 +68,7 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
   </tr>
   <tr>
     <td><code>replySubscription</code></td>
-    <td>Subscription name which your client will listen to</td>
+    <td>Subscription name which your client will listen to. Every client instance needs its own (see <a href="#multiple-client-instances">Multiple client instances</a>)</td>
   </tr>
   <tr>
     <td><code>noAck</code></td>
@@ -91,6 +101,10 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
   <tr>
     <td><code>scopedEnvKey</code></td>
     <td>Scope topics and subscriptions to avoid losing messages when several people are working on the same code base. Will prefixes topics and subscriptions with this key (read more <a href="https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/pull/29" rel="nofollow" target="_blank">here</a>)</td>
+  </tr>
+  <tr>
+    <td><code>gracePeriod</code></td>
+    <td>Only applicable for server. On <code>close()</code>, the server stops dispatching messages and waits up to this many milliseconds for the requests and events being handled to finish, publish their replies and be acknowledged, before it closes the subscription. Messages received meanwhile are redelivered, possibly to another instance (default: <code>10000</code>)</td>
   </tr>
 </table>
 
@@ -127,6 +141,22 @@ getNotifications(@Payload() data: number[], @Ctx() context: GCPubSubContext) {
   console.log(context.getMessage());
 }
 ```
+
+#### Multiple client instances
+
+Every client instance that sends requests with `send()` must have its own `replyTopic` and `replySubscription`, for example with the pod or host name as a suffix. The server publishes each reply to the `replyTo` topic of the request, so it reaches the instance that sent the request. A client acknowledges and drops a reply whose id none of its pending requests has, like NestJS's built-in transports do: it was answered already, or it stopped waiting. Instances that share a reply subscription would therefore drop each other's replies.
+
+```typescript
+const instance = process.env.HOSTNAME; // e.g. the pod name
+
+new GCPubSubClient({
+  topic: 'cats_topic',
+  replyTopic: `cats_topic_reply_${instance}`,
+  replySubscription: `cats_subscription_reply_${instance}`,
+});
+```
+
+Reply topics and subscriptions created for instances that no longer run are not removed by the library. Clean them up, or give the reply subscriptions an [expiration policy](https://cloud.google.com/pubsub/docs/subscription-properties#expiration_period).
 
 #### Message acknowledgement
 

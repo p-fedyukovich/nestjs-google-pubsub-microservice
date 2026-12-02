@@ -5,6 +5,7 @@ import {
   PubSub,
   SubscriberOptions,
   Subscription,
+  Topic,
 } from '@google-cloud/pubsub';
 import { Observable } from 'rxjs';
 import {
@@ -14,7 +15,7 @@ import {
   Server,
 } from '@nestjs/microservices';
 import { Logger } from '@nestjs/common';
-import { isString, isUndefined } from '@nestjs/common/utils/shared.utils';
+import { isUndefined } from '@nestjs/common/utils/shared.utils';
 
 import { GCPubSubOptions } from './gc-pubsub.interface';
 import {
@@ -45,7 +46,7 @@ export class GCPubSubServer
   protected readonly subscriptionName: string;
   protected readonly subscriberConfig: SubscriberOptions;
   protected readonly noAck: boolean;
-  protected readonly replyTopics: Set<string>;
+  protected readonly replyTopics: Map<string, Topic>;
   protected readonly init: boolean;
   protected readonly checkExistence: boolean;
   protected readonly scopedEnvKey: string | null;
@@ -57,6 +58,10 @@ export class GCPubSubServer
 
   protected client: PubSub | null = null;
   protected subscription: Subscription | null = null;
+  // Set by close(): messages received from then on are not dispatched
+  protected isClosing = false;
+  // Dispatched messages that are not acked or nacked yet
+  protected readonly messagesInFlight = new Set<Promise<void>>();
 
   constructor(protected readonly options: GCPubSubOptions) {
     super();
@@ -85,13 +90,14 @@ export class GCPubSubServer
 
     this.subscriptionFilter = this.options.subscriptionFilter;
 
-    this.replyTopics = new Set();
+    this.replyTopics = new Map();
 
     this.initializeSerializer(options);
     this.initializeDeserializer(options);
   }
 
   public async listen(callback: () => void) {
+    this.isClosing = false;
     this.client = this.createClient();
     const topic = this.client.topic(this.topicName);
 
@@ -137,32 +143,81 @@ export class GCPubSubServer
     this.pendingEventListeners = [];
 
     this.subscription
-      .on('message', async (message: Message) => {
-        try {
-          await this.handleMessage(message);
-          if (this.noAck) {
-            message.ack();
-          }
-        } catch (err: any) {
-          if (this.noAck) {
-            message.nack();
-          }
-
-          this.logger.error(err);
+      .on('message', (message: Message) => {
+        if (this.isClosing) {
+          // Neither acked nor nacked: closing the subscription nacks it, so
+          // Pub/Sub redelivers it, possibly to another instance
+          return;
         }
+        const settled = this.processMessage(message).finally(() =>
+          this.messagesInFlight.delete(settled),
+        );
+        this.messagesInFlight.add(settled);
+        return settled;
       })
       .on('error', (err: any) => this.logger.error(err));
 
     callback();
   }
 
+  /**
+   * Handles a message and, under noAck, acks or nacks it.
+   */
+  protected async processMessage(message: Message) {
+    try {
+      await this.handleMessage(message);
+      if (this.noAck) {
+        message.ack();
+      }
+    } catch (err: any) {
+      if (this.noAck) {
+        message.nack();
+      }
+
+      this.logger.error(err);
+    }
+  }
+
+  /**
+   * Resolves once every dispatched message has been acked or nacked, or
+   * after `timeout` milliseconds, whichever comes first.
+   */
+  protected async waitForMessagesInFlight(timeout: number) {
+    if (this.messagesInFlight.size === 0) {
+      return;
+    }
+    let timer: NodeJS.Timeout;
+    await Promise.race([
+      Promise.allSettled(this.messagesInFlight),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, Math.max(timeout, 0));
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+
   public async close() {
+    // Stop dispatching messages, then let the handlers in flight finish and
+    // publish their replies while the subscription is still open. Closing it
+    // first would nack the messages being handled (the default close
+    // behavior of @google-cloud/pubsub), so they would be redelivered and
+    // handled twice even though their handlers completed.
+    this.isClosing = true;
+    const deadline =
+      Date.now() + this.normalizeGracePeriod(this.options.gracePeriod);
+    await this.waitForHandlersInFlight(this.options.gracePeriod);
+    // A message is acked only after handleMessage resolves, which can be
+    // later than its handler counts as finished. Wait for those acks within
+    // the same grace period, so a handler that never settles can't block.
+    await this.waitForMessagesInFlight(deadline - Date.now());
+
+    // Flushes the acks of the handled messages and nacks the rest
     await closeSubscription(this.subscription);
 
     await Promise.all(
-      Array.from(this.replyTopics.values()).map((replyTopic) => {
-        return flushTopic(this.client.topic(replyTopic));
-      }),
+      Array.from(this.replyTopics.values()).map((replyTopic) =>
+        flushTopic(replyTopic),
+      ),
     );
 
     this.replyTopics.clear();
@@ -176,7 +231,7 @@ export class GCPubSubServer
     let rawMessage;
     try {
       rawMessage = JSON.parse(data.toString());
-    } catch (error: any) {
+    } catch {
       this.logger.error(
         `Unsupported JSON message data format for message '${message.id}'`,
       );
@@ -194,9 +249,7 @@ export class GCPubSubServer
       packet = this.deserializer.deserialize(rawMessage) as IncomingRequest;
     }
 
-    const pattern = isString(packet.pattern)
-      ? packet.pattern
-      : JSON.stringify(packet.pattern);
+    const pattern = this.getPatternAsString(packet.pattern);
     const correlationId = packet.id;
 
     const context = new GCPubSubContext([message, pattern]);
@@ -205,13 +258,23 @@ export class GCPubSubServer
       return this.handleEvent(pattern, packet, context);
     }
 
+    try {
+      this.assertValidPacketId(correlationId);
+    } catch (err) {
+      this.logger.error(err);
+      return;
+    }
+
+    if (!attributes.replyTo) {
+      this.logger.error(
+        `Request '${message.id}' has no replyTo attribute, so it can't be answered`,
+      );
+      return;
+    }
+
     const handler = this.getHandlerByPattern(pattern);
 
     if (!handler) {
-      if (!attributes.replyTo) {
-        return;
-      }
-
       const status = 'error';
       const noHandlerPacket = {
         id: correlationId,
@@ -225,14 +288,28 @@ export class GCPubSubServer
       );
     }
 
-    const response$ = this.transformToObservable(
-      await handler(packet.data, context),
-    ) as Observable<any>;
-
     const publish = <T>(data: T) =>
       this.sendMessage(data, attributes.replyTo, correlationId);
 
-    response$ && this.send(response$, publish);
+    // handleRequest runs the processing hooks and answers a rejected handler
+    // with an error. It returns a promise (typed as void) that then rejects
+    // with the handler's error.
+    try {
+      await this.handleRequest(
+        context,
+        async () =>
+          this.transformToObservable(
+            await handler(packet.data, context),
+          ) as Observable<any>,
+        publish,
+      );
+    } catch (err) {
+      // The requester has already been answered with an error, so the
+      // request is settled and is acked under noAck. A redelivery would run
+      // the handler again and publish another reply for an id the requester
+      // no longer waits for.
+      this.logger.error(err);
+    }
   }
 
   public async sendMessage<T = any>(
@@ -246,11 +323,14 @@ export class GCPubSubServer
       message as unknown as OutgoingResponse,
     );
 
-    this.replyTopics.add(replyTo);
+    let topic = this.replyTopics.get(replyTo);
+    if (!topic) {
+      topic = this.client.topic(replyTo, this.publisherConfig);
+      // Kept so that close() flushes the same instance that batched the reply
+      this.replyTopics.set(replyTo, topic);
+    }
 
-    await this.client
-      .topic(replyTo, this.publisherConfig)
-      .publishMessage({ json: outgoingResponse, attributes: { id } });
+    await topic.publishMessage({ json: outgoingResponse, attributes: { id } });
   }
 
   public async createIfNotExists(create: () => Promise<any>) {

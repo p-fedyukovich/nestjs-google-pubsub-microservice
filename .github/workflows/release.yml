@@ -17,7 +17,7 @@ jobs:
       id-token: write # npm trusted publishing (OIDC), no NPM_TOKEN needed
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           # Don't store the token in .git/config, where every later step
@@ -26,9 +26,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v7
         with:
-          node-version: 24.x
+          node-version-file: .nvmrc
 
       - name: Install dependencies
         run: npm ci
@@ -50,7 +50,13 @@ jobs:
       - name: Run End-to-End Tests
         run: npm run test:e2e
 
+      # semantic-release is not a devDependency: the npm CLI it bundles
+      # ships vulnerable tar/minimatch copies that would fail `npm audit`.
+      # It and its plugins are locked in release/package-lock.json instead.
+      - name: Install release tooling
+        run: npm ci --prefix release --ignore-scripts --no-audit --no-fund
+
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release
+        run: release/node_modules/.bin/semantic-release

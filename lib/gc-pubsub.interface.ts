@@ -22,4 +22,5 @@ export interface GCPubSubOptions {
   subscriber?: SubscriberOptions;
   serializer?: Serializer;
   deserializer?: Deserializer;
+  gracePeriod?: number;
 }

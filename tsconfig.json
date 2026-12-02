@@ -12,10 +12,16 @@
     "outDir": "./dist",
     "rootDir": "./lib",
     "skipLibCheck": true,
-    "strictNullChecks": false
+    "strictNullChecks": false,
+    "types": [
+      "node",
+      "vitest/globals"
+    ]
   },
   "include": [
     "lib/**/*"
   ],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules"
+  ]
 }

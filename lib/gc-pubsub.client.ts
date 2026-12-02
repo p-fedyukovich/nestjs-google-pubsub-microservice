@@ -158,19 +158,29 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
 
       this.replySubscription
         .on('message', async (message: Message) => {
+          let isHandled: boolean;
           try {
-            const isHandled = await this.handleResponse(message);
-
-            if (!isHandled) {
-              message.nack();
-            } else if (this.noAck) {
-              message.ack();
-            }
+            isHandled = await this.handleResponse(message);
           } catch (error) {
+            // A reply that can't be read can't be matched to a request
+            // either, so redelivering it would never help
             this.logger.error(error);
-            if (this.noAck) {
-              message.nack();
-            }
+            message.ack();
+            return;
+          }
+
+          if (!isHandled) {
+            // No pending request has this id: the request was answered
+            // already (a duplicate or redelivered reply) or stopped waiting.
+            // Each client instance has its own reply subscription, so the
+            // reply belongs to no other instance either. Nest's built-in
+            // transports drop such replies too.
+            this.logger.debug(
+              `Dropped reply '${message.id}': no pending request matches its id`,
+            );
+            message.ack();
+          } else if (this.noAck) {
+            message.ack();
           }
         })
         .on('error', (err: any) => this.logger.error(err));
@@ -224,7 +234,8 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
               json: serializedPacket.data,
               attributes: {
                 replyTo: this.replyTopicName,
-                pattern: serializedPacket.pattern,
+                // Attributes must be strings, as in dispatchEvent
+                pattern: this.normalizePattern(serializedPacket.pattern),
                 id: serializedPacket.id,
               },
             })

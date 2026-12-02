@@ -1,4 +1,3 @@
-import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { GCPubSubServer } from './gc-pubsub.server';
 import { NO_MESSAGE_HANDLER } from '@nestjs/microservices/constants';
@@ -18,7 +17,10 @@ describe('GCPubSubServer', () => {
   const objectToMap = (obj: any) =>
     new Map(Object.keys(obj).map((key) => [key, obj[key]]) as any);
 
-  const createMockMessage = (data: any, attributes: any = {}): Message => ({
+  const createMockMessage = (
+    data: any,
+    attributes: any = { replyTo: 'replyTo' },
+  ): Message => ({
     ackId: 'id',
     // @ts-expect-error - Mock message for testing
     publishTime: new Date(),
@@ -181,6 +183,89 @@ describe('GCPubSubServer', () => {
     it('should close() pubsub', () => {
       expect(pubsub.close.called).to.be.true;
     });
+
+    it('should flush the topic instances that published replies', async () => {
+      server = getInstance({});
+      await server.listen(() => {});
+      await server.sendMessage({}, 'replyTo', '1');
+      // A topic created after the reply holds none of its batches
+      const otherTopic = { flush: sandbox.stub().callsFake((cb) => cb()) };
+      pubsub.topic.returns(otherTopic);
+      await server.close();
+      expect(topicMock.flush.calledOnce).to.be.true;
+      expect(otherTopic.flush.called).to.be.false;
+    });
+
+    describe('with a message being handled', () => {
+      const event = { pattern: 'slow', data: 1 };
+      let release: () => void;
+      let handler: sinon.SinonStub;
+
+      beforeEach(async () => {
+        server = getInstance({ noAck: true, gracePeriod: 1000 });
+        await server.listen(() => {});
+        handler = sinon.stub().callsFake(
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve;
+            }),
+        );
+        (server as any).messageHandlers = objectToMap({
+          [event.pattern]: handler,
+        });
+      });
+
+      it('should ack it before closing the subscription', async () => {
+        const message = createMockMessage(event);
+        const ackSpy = sinon.spy(message, 'ack');
+        const nackSpy = sinon.spy(message, 'nack');
+        const handling = simulateMessageEvent(server, message);
+
+        const closing = server.close();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(subscriptionMock.close.called).to.be.false;
+
+        release();
+        await Promise.all([handling, closing]);
+
+        expect(ackSpy.calledOnce).to.be.true;
+        expect(nackSpy.called).to.be.false;
+        sinon.assert.callOrder(ackSpy, subscriptionMock.close);
+      });
+
+      it('should not dispatch a message received while closing', async () => {
+        const handling = simulateMessageEvent(server, createMockMessage(event));
+        const closing = server.close();
+
+        const late = createMockMessage(event);
+        const ackSpy = sinon.spy(late, 'ack');
+        const nackSpy = sinon.spy(late, 'nack');
+        await simulateMessageEvent(server, late);
+
+        expect(handler.calledOnce).to.be.true;
+        expect(ackSpy.called).to.be.false;
+        expect(nackSpy.called).to.be.false;
+
+        release();
+        await Promise.all([handling, closing]);
+      });
+
+      it('should close after gracePeriod when a handler never settles', async () => {
+        server = getInstance({ noAck: true, gracePeriod: 50 });
+        await server.listen(() => {});
+        (server as any).messageHandlers = objectToMap({
+          [event.pattern]: () => new Promise(() => {}),
+        });
+
+        void simulateMessageEvent(server, createMockMessage(event));
+        const started = Date.now();
+        await server.close();
+
+        expect(Date.now() - started).to.be.lessThan(1000);
+        expect(subscriptionMock.close.called).to.be.true;
+        expect(pubsub.close.called).to.be.true;
+      });
+    });
   });
 
   describe('handleMessage', () => {
@@ -198,7 +283,7 @@ describe('GCPubSubServer', () => {
     it('should send NO_MESSAGE_HANDLER error if key does not exists in handlers object', async () => {
       await server.handleMessage({
         ackId: 'id',
-        // @ts-ignore
+        // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
         attributes: {
           replyTo: 'replyTo',
@@ -233,9 +318,9 @@ describe('GCPubSubServer', () => {
       });
       await server.handleMessage({
         ackId: 'id',
-        // @ts-ignore
+        // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
-        attributes: {},
+        attributes: { replyTo: 'replyTo' },
         id: 'id',
         received: 0,
         deliveryAttempt: 1,
@@ -247,10 +332,33 @@ describe('GCPubSubServer', () => {
       expect(handler.calledOnce).to.be.true;
     });
 
+    it('should not call handler when the request has no replyTo attribute', async () => {
+      const handler = sinon.spy();
+      (server as any).messageHandlers = objectToMap({
+        [msg.pattern]: handler as any,
+      });
+      await server.handleMessage(createMockMessage(msg, {}));
+      expect(handler.called).to.be.false;
+      expect(server['replyTopics'].size).to.eq(0);
+    });
+
+    it('should not throw when the pattern cannot be serialized', async () => {
+      let pattern: any = [];
+      for (let i = 0; i < 100000; i++) {
+        pattern = [pattern];
+      }
+      (server as any).deserializer = {
+        deserialize: () => ({ pattern, data: 1 }),
+      };
+      await server.handleMessage(
+        createMockMessage({ pattern: 'x', data: 1 }, {}),
+      );
+    });
+
     it('should return undefined when data is not in JSON format', async () => {
       const result = await server.handleMessage({
         ackId: 'id',
-        // @ts-ignore
+        // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
         publishTime: new Date(),
         attributes: {},
         id: 'id',
@@ -284,11 +392,14 @@ describe('GCPubSubServer', () => {
       expect(ackSpy.calledOnce).to.be.true;
     });
 
-    it('should auto negative acknowledge message when noAck is true and message handling failed', async () => {
+    it('should auto negative acknowledge an event when noAck is true and its handler failed', async () => {
       server = getInstance({ noAck: true });
       await server.listen(() => {});
 
-      const message = createMockMessage(msg);
+      const message = createMockMessage({
+        pattern: msg.pattern,
+        data: msg.data,
+      });
       const nackSpy = sinon.spy(message, 'nack');
 
       (server as any).messageHandlers = objectToMap({
@@ -298,6 +409,40 @@ describe('GCPubSubServer', () => {
       await simulateMessageEvent(server, message);
 
       expect(nackSpy.calledOnce).to.be.true;
+    });
+
+    it('should acknowledge a request when noAck is true and its handler failed, as the error has been replied', async () => {
+      server = getInstance({ noAck: true });
+      await server.listen(() => {});
+
+      const message = createMockMessage(msg);
+      const ackSpy = sinon.spy(message, 'ack');
+      const nackSpy = sinon.spy(message, 'nack');
+
+      (server as any).messageHandlers = objectToMap({
+        [msg.pattern]: sinon.stub().rejects(new Error('Handler failed')),
+      });
+
+      await simulateMessageEvent(server, message);
+
+      expect(ackSpy.calledOnce).to.be.true;
+      expect(nackSpy.called).to.be.false;
+    });
+
+    it('should answer the requester with an error when the handler rejects', async () => {
+      server = getInstance({ noAck: true });
+      await server.listen(() => {});
+
+      (server as any).messageHandlers = objectToMap({
+        [msg.pattern]: sinon.stub().rejects(new Error('Handler failed')),
+      });
+
+      await simulateMessageEvent(server, createMockMessage(msg));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const reply = topicMock.publishMessage.lastCall?.args[0];
+      expect(reply?.json).to.include({ id: msg.id, isDisposed: true });
+      expect(reply?.json.err).to.include({ status: 'error' });
     });
 
     it('should not auto acknowledge message when noAck is false and message handling succeeded', async () => {
@@ -363,7 +508,7 @@ describe('GCPubSubServer', () => {
         const correlationId = '0';
 
         await server.sendMessage(message, replyTo, correlationId);
-        expect(Array.from(server['replyTopics'].values())).to.deep.eq(['test']);
+        expect(Array.from(server['replyTopics'].keys())).to.deep.eq(['test']);
       });
     });
   });

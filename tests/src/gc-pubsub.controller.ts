@@ -18,6 +18,8 @@ import { GCPubSubClient } from '../../lib';
 @Controller()
 export class GCPubSubController implements OnApplicationShutdown {
   static IS_NOTIFIED = false;
+  // Read when the controller is created, so set it before compiling the module
+  static USE_ATTRIBUTES = false;
 
   client: ClientProxy;
 
@@ -29,6 +31,7 @@ export class GCPubSubController implements OnApplicationShutdown {
       },
       replyTopic: 'default_reply_topic',
       replySubscription: 'default_reply_subscription',
+      useAttributes: GCPubSubController.USE_ATTRIBUTES,
     });
   }
 

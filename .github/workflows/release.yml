@@ -50,16 +50,13 @@ jobs:
       - name: Run End-to-End Tests
         run: npm run test:e2e
 
+      # semantic-release is not a devDependency: the npm CLI it bundles
+      # ships vulnerable tar/minimatch copies that would fail `npm audit`.
+      # It and its plugins are locked in release/package-lock.json instead.
+      - name: Install release tooling
+        run: npm ci --prefix release --ignore-scripts --no-audit --no-fund
+
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # semantic-release is not a devDependency: the npm CLI it bundles
-        # ships vulnerable tar/minimatch copies that would fail `npm audit`.
-        # Pin its version and its plugins here instead.
-        run: >-
-          npx --yes
-          -p semantic-release@26.0.1
-          -p @semantic-release/changelog@7.0.0
-          -p @semantic-release/git@11.0.1
-          -p conventional-changelog-conventionalcommits@10.4.1
-          semantic-release
+        run: release/node_modules/.bin/semantic-release

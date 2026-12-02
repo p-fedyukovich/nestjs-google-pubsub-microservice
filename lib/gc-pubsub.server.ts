@@ -307,7 +307,7 @@ export class GCPubSubServer
       // The requester has already been answered with an error, so the
       // request is settled and is acked under noAck. A redelivery would run
       // the handler again and publish another reply for an id the requester
-      // no longer waits for, and the client nacks such replies.
+      // no longer waits for.
       this.logger.error(err);
     }
   }

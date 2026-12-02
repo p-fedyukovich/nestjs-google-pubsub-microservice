@@ -348,6 +348,66 @@ describe('GCPubSubClient', () => {
     });
   });
 
+  describe('reply subscription', () => {
+    const createReply = (data: string) => ({
+      id: 'reply-1',
+      data: Buffer.from(data),
+      attributes: {},
+      ack: sandbox.spy(),
+      nack: sandbox.spy(),
+    });
+
+    const receive = async (reply: ReturnType<typeof createReply>) => {
+      const onMessage = subscriptionMock.on
+        .getCalls()
+        .find((call: sinon.SinonSpyCall) => call.args[0] === 'message');
+      await onMessage.args[1](reply);
+    };
+
+    for (const noAck of [true, false]) {
+      describe(`when noAck is ${noAck}`, () => {
+        beforeEach(async () => {
+          client = getInstance({
+            replyTopic: 'replyTopic',
+            replySubscription: 'replySubscription',
+            noAck,
+          });
+          await client.connect();
+          sandbox.stub(client['logger'], 'debug');
+          sandbox.stub(client['logger'], 'error');
+        });
+
+        it('should ack and drop a reply that no pending request waits for', async () => {
+          const reply = createReply(
+            JSON.stringify({ id: 'unknown', response: 1, isDisposed: true }),
+          );
+          await receive(reply);
+          expect(reply.ack.calledOnce).to.be.true;
+          expect(reply.nack.called).to.be.false;
+        });
+
+        it('should ack and drop a reply that is not JSON', async () => {
+          const reply = createReply('not json');
+          await receive(reply);
+          expect(reply.ack.calledOnce).to.be.true;
+          expect(reply.nack.called).to.be.false;
+        });
+
+        it(`should ${noAck ? '' : 'not '}ack a reply to a pending request`, async () => {
+          const callback = sandbox.spy();
+          client['routingMap'].set('1', callback);
+          const reply = createReply(
+            JSON.stringify({ id: '1', response: 1, isDisposed: true }),
+          );
+          await receive(reply);
+          expect(callback.calledOnce).to.be.true;
+          expect(reply.ack.called).to.eq(noAck);
+          expect(reply.nack.called).to.be.false;
+        });
+      });
+    }
+  });
+
   describe('handleResponse', () => {
     let callback: any;
     const id = '1';

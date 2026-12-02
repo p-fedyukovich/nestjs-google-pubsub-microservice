@@ -68,7 +68,7 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
   </tr>
   <tr>
     <td><code>replySubscription</code></td>
-    <td>Subscription name which your client will listen to</td>
+    <td>Subscription name which your client will listen to. Every client instance needs its own (see <a href="#multiple-client-instances">Multiple client instances</a>)</td>
   </tr>
   <tr>
     <td><code>noAck</code></td>
@@ -141,6 +141,22 @@ getNotifications(@Payload() data: number[], @Ctx() context: GCPubSubContext) {
   console.log(context.getMessage());
 }
 ```
+
+#### Multiple client instances
+
+Every client instance that sends requests with `send()` must have its own `replyTopic` and `replySubscription`, for example with the pod or host name as a suffix. The server publishes each reply to the `replyTo` topic of the request, so it reaches the instance that sent the request. A client acknowledges and drops a reply whose id none of its pending requests has, like NestJS's built-in transports do: it was answered already, or it stopped waiting. Instances that share a reply subscription would therefore drop each other's replies.
+
+```typescript
+const instance = process.env.HOSTNAME; // e.g. the pod name
+
+new GCPubSubClient({
+  topic: 'cats_topic',
+  replyTopic: `cats_topic_reply_${instance}`,
+  replySubscription: `cats_subscription_reply_${instance}`,
+});
+```
+
+Reply topics and subscriptions created for instances that no longer run are not removed by the library. Clean them up, or give the reply subscriptions an [expiration policy](https://cloud.google.com/pubsub/docs/subscription-properties#expiration_period).
 
 #### Message acknowledgement
 

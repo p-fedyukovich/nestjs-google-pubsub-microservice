@@ -20,6 +20,16 @@ To start building Pub/Sub-based microservices, first install the required packag
 $ npm i --save @google-cloud/pubsub nestjs-google-pubsub-microservice
 ```
 
+#### Compatibility
+
+| `nestjs-google-pubsub-microservice` | NestJS | `@google-cloud/pubsub` |
+| ----------------------------------- | ------ | ---------------------- |
+| 12.x                                | 12     | 4, 5, 6                |
+| 11.x                                | 11     | 4                      |
+| 10.x                                | 10     | 4                      |
+
+Version 12.x requires Node.js 20.19+ (the minimum for NestJS 12). `@google-cloud/pubsub` 6 itself requires Node.js 22+.
+
 #### Overview
 
 To use the Pub/Sub transporter, pass the following options object to the `createMicroservice()` method:

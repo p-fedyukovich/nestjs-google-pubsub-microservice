@@ -34,6 +34,12 @@ jobs:
     env:
       PUBSUB_EMULATOR_HOST: localhost:8681
     steps:
+      # The build artifact leaves out hidden files such as .nvmrc
+      # (upload-artifact skips them by default), so check out the sources.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:

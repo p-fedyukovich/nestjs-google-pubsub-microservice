@@ -9,13 +9,19 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    # Scopes of the built-in GITHUB_TOKEN used by semantic-release
+    permissions:
+      contents: write # push the release commit and tag, create the GitHub release
+      issues: write # comment on released issues
+      pull-requests: write # comment on released pull requests
     steps:
       - name: Checkout
         uses: actions/checkout@v3
         with:
           fetch-depth: 0
-          # Let semantic-release push the release commit with GH_TOKEN
-          # instead of the default GITHUB_TOKEN stored by checkout.
+          # Don't store the token in .git/config, where every later step
+          # (including npm install scripts) could read it. semantic-release
+          # authenticates its push with GITHUB_TOKEN from the Release step.
           persist-credentials: false
 
       - name: Setup Node.js
@@ -51,6 +57,6 @@ jobs:
 
       - name: Release
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npx semantic-release

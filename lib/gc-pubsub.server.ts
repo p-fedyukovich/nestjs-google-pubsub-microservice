@@ -51,6 +51,7 @@ export class GCPubSubServer
   protected readonly checkExistence: boolean;
   protected readonly scopedEnvKey: string | null;
   protected readonly subscriptionFilter: string | undefined;
+  protected readonly enableMessageOrdering: boolean;
   protected pendingEventListeners: Array<{
     event: keyof GCPubSubEvents;
     callback: GCPubSubEvents[keyof GCPubSubEvents];
@@ -89,6 +90,7 @@ export class GCPubSubServer
       this.options.checkExistence ?? GC_PUBSUB_DEFAULT_CHECK_EXISTENCE;
 
     this.subscriptionFilter = this.options.subscriptionFilter;
+    this.enableMessageOrdering = this.options.enableMessageOrdering ?? false;
 
     this.replyTopics = new Map();
 
@@ -118,13 +120,18 @@ export class GCPubSubServer
     );
 
     if (this.init) {
+      const subscriptionOptions = {
+        ...(this.subscriptionFilter && { filter: this.subscriptionFilter }),
+        ...(this.enableMessageOrdering && { enableMessageOrdering: true }),
+      };
+
       await this.createIfNotExists(
-        this.subscriptionFilter
+        Object.keys(subscriptionOptions).length
           ? () =>
               this.client!.createSubscription(
                 this.topicName,
                 this.subscriptionName,
-                { filter: this.subscriptionFilter },
+                subscriptionOptions,
               )
           : this.subscription.create.bind(this.subscription),
       );

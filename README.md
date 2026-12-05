@@ -87,6 +87,10 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
     <td>Only applicable for client. If <code>true</code>, <code>pattern</code> and <code>correlationId</code> will be sent via message attributes. This is useful if message consumer is not NestJs microservice or you have message filtering on subscription</td>
   </tr>
   <tr>
+    <td><code>enableMessageOrdering</code></td>
+    <td>Only applicable for server. If <code>true</code>, the subscription is created with <a href="https://cloud.google.com/pubsub/docs/ordering" rel="nofollow" target="_blank">message ordering</a> enabled. It has no effect on a subscription that already exists (see <a href="#attributes-and-ordering-keys">Attributes and ordering keys</a>)</td>
+  </tr>
+  <tr>
     <td><code>client</code></td>
     <td>Additional client options (read more <a href="https://googleapis.dev/nodejs/pubsub/latest/global.html#ClientConfig" rel="nofollow" target="_blank">here</a>)</td>
   </tr>
@@ -121,6 +125,27 @@ client
   .send('pattern', 'Hello world!')
   .subscribe((response) => console.log(response));
 ```
+
+#### Attributes and ordering keys
+
+To publish a message with Pub/Sub [attributes](https://cloud.google.com/pubsub/docs/publisher#using-attributes) or an [ordering key](https://cloud.google.com/pubsub/docs/ordering), wrap the data in a `GCPubSubRecord`, for example with `GCPubSubRecordBuilder`. It works with both `send()` and `emit()`:
+
+```typescript
+const record = new GCPubSubRecordBuilder({ orderId: 42, status: 'paid' })
+  .setOptions({
+    attributes: { tenant: 'acme' },
+    orderingKey: 'order-42',
+  })
+  .build();
+
+client.emit('order_updated', record);
+```
+
+The handler receives only the data. The attributes and the ordering key are on the original message (see [Context](#context)). Attribute values must be strings. The transport sets the `pattern`, `id` and `replyTo` attributes itself, so a record that sets any of them is rejected with an error. The attributes can be used in a `subscriptionFilter`.
+
+Pub/Sub delivers messages with the same ordering key in the order they were published only if the subscription has message ordering enabled. Set `enableMessageOrdering: true` on the server to create its subscription that way. Message ordering can't be turned on for a subscription that already exists. Messages are still handed to their handlers as soon as they arrive, so async handlers for the same key can run at the same time. To handle one message at a time, limit the subscriber with `subscriber: { flowControl: { maxMessages: 1 } }`.
+
+If a message with an ordering key fails to publish, Pub/Sub rejects every later message with that key until you call `client.resumePublishing(orderingKey)`.
 
 #### Context
 

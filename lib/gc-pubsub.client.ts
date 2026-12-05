@@ -27,7 +27,12 @@ import {
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
 } from './gc-pubsub.constants';
 import { GCPubSubOptions } from './gc-pubsub.interface';
-import { closePubSub, closeSubscription, flushTopic } from './gc-pubsub.utils';
+import {
+  closePubSub,
+  closeSubscription,
+  flushTopic,
+  unwrapRecord,
+} from './gc-pubsub.utils';
 import { GCPubSubEvents } from './gc-pubsub.events';
 
 export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
@@ -43,6 +48,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected readonly useAttributes: boolean;
 
   protected client: PubSub | null = null;
+  protected connectionPromise: Promise<PubSub> | null = null;
   protected replySubscription: Subscription | null = null;
   protected topic: Topic | null = null;
   protected init: boolean;
@@ -88,6 +94,12 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   }
 
   public async close(): Promise<void> {
+    // Let a connection in progress finish, so that close() releases what it
+    // creates
+    const connection = this.connectionPromise;
+    this.connectionPromise = null;
+    await connection?.catch((): void => undefined);
+
     await flushTopic(this.topic);
     await closeSubscription(this.replySubscription);
     await closePubSub(this.client);
@@ -97,10 +109,29 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   }
 
   async connect(): Promise<PubSub> {
-    if (this.client) {
-      return this.client;
+    // Every caller waits for the same connection: send() and emit() called
+    // while it is being set up must not publish before the topic exists or
+    // the reply subscription listens, nor ahead of the first caller
+    if (!this.connectionPromise) {
+      const connection = this.createConnection().catch(async (error) => {
+        // Released so that the next call connects again instead of using a
+        // client that is set up halfway. Unless close() has taken it over
+        if (this.connectionPromise === connection) {
+          this.connectionPromise = null;
+          await closePubSub(this.client);
+          this.client = null;
+          this.topic = null;
+          this.replySubscription = null;
+        }
+        throw error;
+      });
+      this.connectionPromise = connection;
     }
 
+    return this.connectionPromise;
+  }
+
+  protected async createConnection(): Promise<PubSub> {
     this.client = this.createClient();
 
     this.topic = this.client.topic(this.topicName, this.publisherConfig);
@@ -200,21 +231,28 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       return;
     }
 
+    const { data, attributes, orderingKey } = unwrapRecord(packet.data);
+
     const serializedPacket = this.serializer.serialize({
       ...packet,
       pattern,
+      data,
     });
 
     if (this.useAttributes) {
       await this.topic.publishMessage({
         data: this.encodeData(serializedPacket.data),
         attributes: {
+          ...attributes,
           pattern: serializedPacket.pattern,
         },
+        ...(orderingKey && { orderingKey }),
       });
     } else {
       await this.topic.publishMessage({
         data: this.encodeData(serializedPacket),
+        attributes,
+        ...(orderingKey && { orderingKey }),
       });
     }
   }
@@ -224,7 +262,10 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     callback: (packet: WritePacket) => void,
   ) {
     try {
-      const packet = this.assignPacketId(partialPacket);
+      const { data, attributes, orderingKey } = unwrapRecord(
+        partialPacket.data,
+      );
+      const packet = this.assignPacketId({ ...partialPacket, data });
 
       const serializedPacket = this.serializer.serialize(packet);
       this.routingMap.set(packet.id, callback);
@@ -235,18 +276,21 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
             .publishMessage({
               data: this.encodeData(serializedPacket.data),
               attributes: {
+                ...attributes,
                 replyTo: this.replyTopicName,
                 // Attributes must be strings, as in dispatchEvent
                 pattern: this.normalizePattern(serializedPacket.pattern),
                 id: serializedPacket.id,
               },
+              ...(orderingKey && { orderingKey }),
             })
             .catch((err) => callback({ err }));
         } else {
           this.topic
             .publishMessage({
               data: this.encodeData(serializedPacket),
-              attributes: { replyTo: this.replyTopicName },
+              attributes: { ...attributes, replyTo: this.replyTopicName },
+              ...(orderingKey && { orderingKey }),
             })
             .catch((err) => callback({ err }));
         }
@@ -300,6 +344,14 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     }
 
     return true;
+  }
+
+  /**
+   * After a message with an ordering key fails to publish, Pub/Sub rejects
+   * every later message with that key until publishing is resumed for it.
+   */
+  public resumePublishing(orderingKey: string): void {
+    this.topic?.resumePublishing(orderingKey);
   }
 
   public async createIfNotExists(create: () => Promise<any>) {

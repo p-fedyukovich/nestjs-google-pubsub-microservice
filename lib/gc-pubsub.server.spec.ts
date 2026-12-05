@@ -153,6 +153,40 @@ describe('GCPubSubServer', () => {
       });
     });
 
+    describe('when enableMessageOrdering is true', () => {
+      beforeEach(async () => {
+        server = getInstance({ enableMessageOrdering: true });
+        await server.listen(() => {});
+      });
+
+      it('should call "pubsub.createSubscription" with message ordering enabled', () => {
+        expect(pubsub.createSubscription.called).to.be.true;
+        const args = pubsub.createSubscription.getCall(0).args;
+        expect(args[2]).to.eql({ enableMessageOrdering: true });
+      });
+
+      it('should not call "subscription.create"', () => {
+        expect(subscriptionMock.create.called).to.be.false;
+      });
+    });
+
+    describe('when subscriptionFilter and enableMessageOrdering are provided', () => {
+      const filter = 'attributes.type = "order"';
+
+      beforeEach(async () => {
+        server = getInstance({
+          subscriptionFilter: filter,
+          enableMessageOrdering: true,
+        });
+        await server.listen(() => {});
+      });
+
+      it('should call "pubsub.createSubscription" with both options', () => {
+        const args = pubsub.createSubscription.getCall(0).args;
+        expect(args[2]).to.eql({ filter, enableMessageOrdering: true });
+      });
+    });
+
     describe('when subscriptionFilter is not provided', () => {
       beforeEach(async () => {
         server = getInstance({});

@@ -1,7 +1,9 @@
 import * as sinon from 'sinon';
+import { lastValueFrom } from 'rxjs';
 import { ALREADY_EXISTS } from './gc-pubsub.constants';
 import { GCPubSubClient } from './gc-pubsub.client';
 import { GCPubSubOptions } from './gc-pubsub.interface';
+import { GCPubSubRecord, GCPubSubRecordBuilder } from './gc-pubsub.record';
 
 describe('GCPubSubClient', () => {
   let client: GCPubSubClient;
@@ -194,10 +196,9 @@ describe('GCPubSubClient', () => {
           replySubscription: 'replySubcription',
         });
 
-        try {
-          client['client'] = pubsub;
-          await client.connect();
-        } catch {}
+        await client.connect();
+        sandbox.resetHistory();
+        await client.connect();
       });
 
       it('should not call "createClient"', async () => {
@@ -222,6 +223,80 @@ describe('GCPubSubClient', () => {
 
       it('should not call "subscription.on"', async () => {
         expect(subscriptionMock.on.callCount).to.eq(0);
+      });
+    });
+
+    describe('when called while connecting', () => {
+      let resolveCreate: () => void;
+
+      beforeEach(() => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubcription',
+        });
+        topicMock.create = sandbox
+          .stub()
+          .returns(new Promise<void>((resolve) => (resolveCreate = resolve)));
+      });
+
+      it('should connect once and resolve every call after the connection is set up', async () => {
+        const order: string[] = [];
+        const first = client.connect().then(() => order.push('first'));
+        const second = client.connect().then(() => order.push('second'));
+
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(order).to.eql([]);
+
+        resolveCreate();
+        await Promise.all([first, second]);
+
+        expect(order).to.eql(['first', 'second']);
+        expect(createClient.calledOnce).to.be.true;
+        expect(subscriptionMock.on.calledWith('message')).to.be.true;
+      });
+
+      it('should not publish an event before the connection is set up', async () => {
+        const events = [1, 2, 3].map((data) =>
+          lastValueFrom(client.emit('event', data)),
+        );
+
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(topicMock.publishMessage.called).to.be.false;
+
+        resolveCreate();
+        await Promise.all(events);
+
+        const published = topicMock.publishMessage
+          .getCalls()
+          .map((call: sinon.SinonSpyCall) => body(call.args[0]).data);
+        expect(published).to.eql([1, 2, 3]);
+      });
+    });
+
+    describe('when connecting fails', () => {
+      beforeEach(() => {
+        client = getInstance({});
+        topicMock.create = sandbox.stub().rejects({ code: 7 });
+      });
+
+      it('should close the client and connect again on the next call', async () => {
+        let error: any;
+        try {
+          await client.connect();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.include({ code: 7 });
+        expect(pubsub.close.calledOnce).to.be.true;
+        expect(client['client']).to.be.null;
+        expect(client['topic']).to.be.null;
+
+        topicMock.create = sandbox.stub().resolves();
+        await client.connect();
+
+        expect(createClient.calledTwice).to.be.true;
+        expect(client['topic']).to.eq(topicMock);
       });
     });
 
@@ -494,6 +569,38 @@ describe('GCPubSubClient', () => {
     it('should set "replySubscription" to null', () => {
       expect((client as any).replySubscription).to.be.null;
     });
+
+    it('should connect again on the next call', async () => {
+      sandbox.resetHistory();
+      await client.connect();
+      expect(createClient.calledOnce).to.be.true;
+    });
+  });
+
+  describe('close while connecting', () => {
+    it('should wait for the connection and close what it created', async () => {
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubcription',
+      });
+      let resolveCreate: () => void;
+      topicMock.create = sandbox
+        .stub()
+        .returns(new Promise<void>((resolve) => (resolveCreate = resolve)));
+
+      const connection = client.connect();
+      const closing = client.close();
+
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(pubsub.close.called).to.be.false;
+
+      resolveCreate();
+      await Promise.all([connection, closing]);
+
+      expect(subscriptionMock.close.calledOnce).to.be.true;
+      expect(pubsub.close.calledOnce).to.be.true;
+      expect(client['client']).to.be.null;
+    });
   });
 
   describe('dispatchEvent', () => {
@@ -562,6 +669,116 @@ describe('GCPubSubClient', () => {
           expect(err).to.be.instanceOf(Error),
         );
       });
+    });
+  });
+
+  describe('GCPubSubRecord', () => {
+    const record = new GCPubSubRecordBuilder({ value: 1 })
+      .setOptions({ attributes: { tenant: 'acme' } })
+      .setOptions({ orderingKey: 'order-1' })
+      .build();
+
+    for (const useAttributes of [false, true]) {
+      describe(`useAttributes=${useAttributes}`, () => {
+        beforeEach(() => {
+          client = getInstance({
+            replyTopic: 'replyTopic',
+            replySubscription: 'replySubcription',
+            useAttributes,
+          });
+          (client as any).topic = topicMock;
+        });
+
+        it('should publish an event with the record attributes and ordering key', async () => {
+          await client['dispatchEvent']({ pattern: 'event', data: record });
+
+          const message = topicMock.publishMessage.getCall(0).args[0];
+          expect(message.orderingKey).to.eq('order-1');
+          expect(message.attributes.tenant).to.eq('acme');
+          expect(useAttributes ? body(message) : body(message).data).to.eql({
+            value: 1,
+          });
+        });
+
+        it('should publish a request with the record attributes and ordering key', () => {
+          client['publish']({ pattern: 'cmd', data: record }, () => {});
+
+          const message = topicMock.publishMessage.getCall(0).args[0];
+          expect(message.orderingKey).to.eq('order-1');
+          expect(message.attributes.tenant).to.eq('acme');
+          expect(message.attributes.replyTo).to.eq('replyTopic');
+          expect(useAttributes ? body(message) : body(message).data).to.eql({
+            value: 1,
+          });
+        });
+
+        for (const key of ['pattern', 'id', 'replyTo']) {
+          it(`should reject an event whose record sets the reserved "${key}" attribute`, async () => {
+            const data = new GCPubSubRecord(1, { attributes: { [key]: 'x' } });
+
+            let error: Error;
+            try {
+              await client['dispatchEvent']({ pattern: 'event', data });
+            } catch (err) {
+              error = err as Error;
+            }
+
+            expect(error.message).to.include(`"${key}"`);
+            expect(topicMock.publishMessage.called).to.be.false;
+          });
+
+          it(`should reject a request whose record sets the reserved "${key}" attribute`, () => {
+            const data = new GCPubSubRecord(1, { attributes: { [key]: 'x' } });
+            const callback = sandbox.spy();
+
+            client['publish']({ pattern: 'cmd', data }, callback);
+
+            expect(callback.getCall(0).args[0].err.message).to.include(
+              `"${key}"`,
+            );
+            expect(topicMock.publishMessage.called).to.be.false;
+            expect(client['routingMap'].size).to.eq(0);
+          });
+        }
+      });
+    }
+
+    it('should publish plain data without an ordering key', async () => {
+      client = getInstance({});
+      (client as any).topic = topicMock;
+
+      await client['dispatchEvent']({ pattern: 'event', data: 'data' });
+
+      const message = topicMock.publishMessage.getCall(0).args[0];
+      expect(message).to.not.have.property('orderingKey');
+      expect(message.attributes).to.eql({});
+    });
+
+    it('should pass the record data, not the record, to the serializer', async () => {
+      const serialize = sandbox.stub().callsFake((packet) => packet);
+      client = getInstance({ serializer: { serialize } });
+      (client as any).topic = topicMock;
+
+      await client['dispatchEvent']({ pattern: 'event', data: record });
+
+      expect(serialize.getCall(0).args[0].data).to.eql({ value: 1 });
+    });
+  });
+
+  describe('resumePublishing', () => {
+    it('should resume publishing for the ordering key on the topic', () => {
+      client = getInstance({});
+      (client as any).topic = topicMock;
+
+      client.resumePublishing('order-1');
+
+      expect(topicMock.resumePublishing.calledWith('order-1')).to.be.true;
+    });
+
+    it('should do nothing when not connected', () => {
+      client = getInstance({});
+
+      expect(() => client.resumePublishing('order-1')).to.not.throw();
     });
   });
 
@@ -636,6 +853,7 @@ describe('GCPubSubClient', () => {
       create: sandbox.stub().resolves(),
       flush: sandbox.stub().callsFake((callback) => callback()),
       publishMessage: sandbox.stub().resolves(),
+      resumePublishing: sandbox.stub(),
       exists: sandbox.stub().resolves([true]),
       subscription: sandbox.stub().returns(subscriptionMock),
     };

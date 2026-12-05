@@ -1,4 +1,5 @@
 import * as sinon from 'sinon';
+import { lastValueFrom } from 'rxjs';
 import { ALREADY_EXISTS } from './gc-pubsub.constants';
 import { GCPubSubClient } from './gc-pubsub.client';
 import { GCPubSubOptions } from './gc-pubsub.interface';
@@ -194,10 +195,9 @@ describe('GCPubSubClient', () => {
           replySubscription: 'replySubcription',
         });
 
-        try {
-          client['client'] = pubsub;
-          await client.connect();
-        } catch {}
+        await client.connect();
+        sandbox.resetHistory();
+        await client.connect();
       });
 
       it('should not call "createClient"', async () => {
@@ -222,6 +222,80 @@ describe('GCPubSubClient', () => {
 
       it('should not call "subscription.on"', async () => {
         expect(subscriptionMock.on.callCount).to.eq(0);
+      });
+    });
+
+    describe('when called while connecting', () => {
+      let resolveCreate: () => void;
+
+      beforeEach(() => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubcription',
+        });
+        topicMock.create = sandbox
+          .stub()
+          .returns(new Promise<void>((resolve) => (resolveCreate = resolve)));
+      });
+
+      it('should connect once and resolve every call after the connection is set up', async () => {
+        const order: string[] = [];
+        const first = client.connect().then(() => order.push('first'));
+        const second = client.connect().then(() => order.push('second'));
+
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(order).to.eql([]);
+
+        resolveCreate();
+        await Promise.all([first, second]);
+
+        expect(order).to.eql(['first', 'second']);
+        expect(createClient.calledOnce).to.be.true;
+        expect(subscriptionMock.on.calledWith('message')).to.be.true;
+      });
+
+      it('should not publish an event before the connection is set up', async () => {
+        const events = [1, 2, 3].map((data) =>
+          lastValueFrom(client.emit('event', data)),
+        );
+
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(topicMock.publishMessage.called).to.be.false;
+
+        resolveCreate();
+        await Promise.all(events);
+
+        const published = topicMock.publishMessage
+          .getCalls()
+          .map((call: sinon.SinonSpyCall) => call.args[0].json.data);
+        expect(published).to.eql([1, 2, 3]);
+      });
+    });
+
+    describe('when connecting fails', () => {
+      beforeEach(() => {
+        client = getInstance({});
+        topicMock.create = sandbox.stub().rejects({ code: 7 });
+      });
+
+      it('should close the client and connect again on the next call', async () => {
+        let error: any;
+        try {
+          await client.connect();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.include({ code: 7 });
+        expect(pubsub.close.calledOnce).to.be.true;
+        expect(client['client']).to.be.null;
+        expect(client['topic']).to.be.null;
+
+        topicMock.create = sandbox.stub().resolves();
+        await client.connect();
+
+        expect(createClient.calledTwice).to.be.true;
+        expect(client['topic']).to.eq(topicMock);
       });
     });
 
@@ -493,6 +567,38 @@ describe('GCPubSubClient', () => {
 
     it('should set "replySubscription" to null', () => {
       expect((client as any).replySubscription).to.be.null;
+    });
+
+    it('should connect again on the next call', async () => {
+      sandbox.resetHistory();
+      await client.connect();
+      expect(createClient.calledOnce).to.be.true;
+    });
+  });
+
+  describe('close while connecting', () => {
+    it('should wait for the connection and close what it created', async () => {
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubcription',
+      });
+      let resolveCreate: () => void;
+      topicMock.create = sandbox
+        .stub()
+        .returns(new Promise<void>((resolve) => (resolveCreate = resolve)));
+
+      const connection = client.connect();
+      const closing = client.close();
+
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(pubsub.close.called).to.be.false;
+
+      resolveCreate();
+      await Promise.all([connection, closing]);
+
+      expect(subscriptionMock.close.calledOnce).to.be.true;
+      expect(pubsub.close.calledOnce).to.be.true;
+      expect(client['client']).to.be.null;
     });
   });
 

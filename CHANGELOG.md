@@ -1,3 +1,9 @@
+## [12.1.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.1.0...v12.1.1) (2026-12-05)
+
+### Bug Fixes
+
+* **client:** share one connection between concurrent connect() calls ([#68](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/68)) ([5c0ce64](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/5c0ce64b8d9d3b9f6903f05b9d47d3277e6b7b49))
+
 ## [12.1.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.0.0...v12.1.0) (2026-12-05)
 
 ### Features

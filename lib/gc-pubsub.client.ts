@@ -48,6 +48,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected readonly useAttributes: boolean;
 
   protected client: PubSub | null = null;
+  protected connectionPromise: Promise<PubSub> | null = null;
   protected replySubscription: Subscription | null = null;
   protected topic: Topic | null = null;
   protected init: boolean;
@@ -93,6 +94,12 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   }
 
   public async close(): Promise<void> {
+    // Let a connection in progress finish, so that close() releases what it
+    // creates
+    const connection = this.connectionPromise;
+    this.connectionPromise = null;
+    await connection?.catch((): void => undefined);
+
     await flushTopic(this.topic);
     await closeSubscription(this.replySubscription);
     await closePubSub(this.client);
@@ -102,10 +109,29 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   }
 
   async connect(): Promise<PubSub> {
-    if (this.client) {
-      return this.client;
+    // Every caller waits for the same connection: send() and emit() called
+    // while it is being set up must not publish before the topic exists or
+    // the reply subscription listens, nor ahead of the first caller
+    if (!this.connectionPromise) {
+      const connection = this.createConnection().catch(async (error) => {
+        // Released so that the next call connects again instead of using a
+        // client that is set up halfway. Unless close() has taken it over
+        if (this.connectionPromise === connection) {
+          this.connectionPromise = null;
+          await closePubSub(this.client);
+          this.client = null;
+          this.topic = null;
+          this.replySubscription = null;
+        }
+        throw error;
+      });
+      this.connectionPromise = connection;
     }
 
+    return this.connectionPromise;
+  }
+
+  protected async createConnection(): Promise<PubSub> {
     this.client = this.createClient();
 
     this.topic = this.client.topic(this.topicName, this.publisherConfig);

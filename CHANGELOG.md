@@ -1,3 +1,9 @@
+## [12.1.2](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.1.1...v12.1.2) (2026-12-05)
+
+### Bug Fixes
+
+* **client:** publish primitive payloads in attributes mode ([#69](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/69)) ([fb96067](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/fb96067b3ac27b98325cb6939037ae7ae30218dc))
+
 ## [12.1.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.1.0...v12.1.1) (2026-12-05)
 
 ### Bug Fixes

@@ -13,6 +13,7 @@ export interface GCPubSubOptions {
   replySubscription?: string;
   subscriptionFilter?: string;
   replySubscriptionFilter?: string;
+  enableMessageOrdering?: boolean;
   noAck?: boolean;
   init?: boolean;
   useAttributes?: boolean;

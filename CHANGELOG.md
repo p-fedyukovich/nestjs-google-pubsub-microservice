@@ -1,3 +1,9 @@
+## [12.1.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.0.0...v12.1.0) (2026-12-05)
+
+### Features
+
+* publish messages with attributes and ordering keys ([#67](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/67)) ([854fb93](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/854fb93220474d867123b68b5d0429c40f9ceeee))
+
 ## [12.0.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v11.1.0...v12.0.0) (2026-12-02)
 
 ### ⚠ BREAKING CHANGES

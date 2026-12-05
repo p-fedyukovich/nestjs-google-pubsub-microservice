@@ -241,7 +241,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
 
     if (this.useAttributes) {
       await this.topic.publishMessage({
-        json: serializedPacket.data,
+        data: this.encodeData(serializedPacket.data),
         attributes: {
           ...attributes,
           pattern: serializedPacket.pattern,
@@ -250,7 +250,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       });
     } else {
       await this.topic.publishMessage({
-        json: serializedPacket,
+        data: this.encodeData(serializedPacket),
         attributes,
         ...(orderingKey && { orderingKey }),
       });
@@ -274,7 +274,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         if (this.useAttributes) {
           this.topic
             .publishMessage({
-              json: serializedPacket.data,
+              data: this.encodeData(serializedPacket.data),
               attributes: {
                 ...attributes,
                 replyTo: this.replyTopicName,
@@ -288,7 +288,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         } else {
           this.topic
             .publishMessage({
-              json: serializedPacket,
+              data: this.encodeData(serializedPacket),
               attributes: { ...attributes, replyTo: this.replyTopicName },
               ...(orderingKey && { orderingKey }),
             })
@@ -302,6 +302,15 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     } catch (err) {
       callback({ err });
     }
+  }
+
+  /**
+   * Encodes the message body as JSON. `publishMessage({ json })` only does so
+   * for objects and publishes a number, a string or a boolean with no body,
+   * which the server can't parse.
+   */
+  protected encodeData(value: unknown): Buffer {
+    return Buffer.from(JSON.stringify(value));
   }
 
   public async handleResponse(message: {

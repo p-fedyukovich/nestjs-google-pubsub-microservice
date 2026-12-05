@@ -292,7 +292,7 @@ describe('GCPubSubClient', () => {
       it('should send message to a proper topic', () => {
         client['publish'](msg, () => {
           expect(topicMock.publishMessage.called).to.be.true;
-          expect(topicMock.publishMessage.getCall(0).args[0].json).to.be.eql(
+          expect(body(topicMock.publishMessage.getCall(0).args[0])).to.be.eql(
             msg,
           );
         });
@@ -334,7 +334,7 @@ describe('GCPubSubClient', () => {
 
         expect(topicMock.publishMessage.called).to.be.true;
         const message = topicMock.publishMessage.getCall(0).args[0];
-        expect(message.json).to.be.eql(msg.data);
+        expect(body(message)).to.be.eql(msg.data);
         expect(message.attributes.pattern).to.be.eql(pattern);
         expect(message.attributes.id).to.be.not.empty;
       });
@@ -515,7 +515,9 @@ describe('GCPubSubClient', () => {
 
       it('should publish packet with proper data', async () => {
         await client['dispatchEvent'](msg);
-        expect(topicMock.publishMessage.getCall(0).args[0].json).to.be.eql(msg);
+        expect(body(topicMock.publishMessage.getCall(0).args[0])).to.be.eql(
+          msg,
+        );
       });
 
       it('should throw error', async () => {
@@ -548,7 +550,7 @@ describe('GCPubSubClient', () => {
       it('should publish packet with proper data', async () => {
         await client['dispatchEvent'](msg);
         const message = topicMock.publishMessage.getCall(0).args[0];
-        expect(message.json).to.be.eql(msg.data);
+        expect(body(message)).to.be.eql(msg.data);
         expect(message.attributes.pattern).to.be.eql(msg.pattern);
       });
 
@@ -561,6 +563,41 @@ describe('GCPubSubClient', () => {
         );
       });
     });
+  });
+
+  describe('primitive payloads', () => {
+    const payloads = [0, 5, '', 'hello', false, true];
+
+    for (const useAttributes of [false, true]) {
+      describe(`useAttributes=${useAttributes}`, () => {
+        beforeEach(() => {
+          client = getInstance({
+            replyTopic: 'replyTopic',
+            replySubscription: 'replySubcription',
+            useAttributes,
+          });
+          (client as any).topic = topicMock;
+        });
+
+        for (const payload of payloads) {
+          it(`should publish an event with ${JSON.stringify(payload)} as its body`, async () => {
+            await client['dispatchEvent']({ pattern: 'event', data: payload });
+
+            const message = topicMock.publishMessage.getCall(0).args[0];
+            const data = useAttributes ? body(message) : body(message).data;
+            expect(data).to.eq(payload);
+          });
+
+          it(`should publish a request with ${JSON.stringify(payload)} as its body`, () => {
+            client['publish']({ pattern: 'cmd', data: payload }, () => {});
+
+            const message = topicMock.publishMessage.getCall(0).args[0];
+            const data = useAttributes ? body(message) : body(message).data;
+            expect(data).to.eq(payload);
+          });
+        }
+      });
+    }
   });
 
   describe('createIfNotExists', () => {
@@ -580,6 +617,10 @@ describe('GCPubSubClient', () => {
       expect(create.called).to.be.true;
     });
   });
+
+  function body(message: { data: Buffer }) {
+    return JSON.parse(message.data.toString());
+  }
 
   function getInstance(options: GCPubSubOptions): GCPubSubClient {
     const client = new GCPubSubClient(options);

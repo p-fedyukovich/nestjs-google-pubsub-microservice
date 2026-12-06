@@ -10,6 +10,13 @@ export interface GCPubSubRecordOptions {
    * enabled.
    */
   orderingKey?: string;
+  /**
+   * Milliseconds the message stays valid for, counted from when Pub/Sub
+   * received it. A server that receives it later drops it without running
+   * its handler, and `send()` fails with a `TimeoutError` once it has waited
+   * that long for the reply. Overrides the client's `requestTimeout`.
+   */
+  timeout?: number;
 }
 
 /**

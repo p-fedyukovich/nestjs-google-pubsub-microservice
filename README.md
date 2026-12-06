@@ -140,6 +140,10 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
     <td><code>getPattern</code></td>
     <td>Only applicable for server. A function that gives the pattern of a message that carries none, such as one published by Cloud Storage or Eventarc (see <a href="#messages-from-other-publishers">Messages from other publishers</a>)</td>
   </tr>
+  <tr>
+    <td><code>requestTimeout</code></td>
+    <td>Only applicable for client. Milliseconds a request sent with <code>send()</code> stays valid for: the client fails it with a <code>TimeoutError</code> once it has waited that long for the reply, and a server that receives it later drops it without running its handler (see <a href="#timeouts">Timeouts</a>)</td>
+  </tr>
 </table>
 
 #### Client
@@ -171,11 +175,32 @@ const record = new GCPubSubRecordBuilder({ orderId: 42, status: 'paid' })
 client.emit('order_updated', record);
 ```
 
-The handler receives only the data. The attributes and the ordering key are on the original message (see [Context](#context)). Attribute values must be strings. The transport sets the `pattern`, `id` and `replyTo` attributes itself, so a record that sets any of them is rejected with an error. The attributes can be used in a `subscriptionFilter`.
+The handler receives only the data. The attributes and the ordering key are on the original message (see [Context](#context)). Attribute values must be strings. The transport sets the `pattern`, `id`, `replyTo` and `timeout` attributes itself, so a record that sets any of them is rejected with an error. The attributes can be used in a `subscriptionFilter`.
 
 Pub/Sub delivers messages with the same ordering key in the order they were published only if the subscription has message ordering enabled. Set `enableMessageOrdering: true` on the server to create its subscription that way. Message ordering can't be turned on for a subscription that already exists. Messages are still handed to their handlers as soon as they arrive, so async handlers for the same key can run at the same time. To handle one message at a time, limit the subscriber with `subscriber: { flowControl: { maxMessages: 1 } }`.
 
 If a message with an ordering key fails to publish, Pub/Sub rejects every later message with that key until you call `client.resumePublishing(orderingKey)`.
+
+#### Timeouts
+
+A request can be given a time to live with the client's `requestTimeout` option, or a single message, request or event, with the `timeout` option of a `GCPubSubRecord`, which takes precedence:
+
+```typescript
+const client = new GCPubSubClient({
+  topic: 'cats_topic',
+  replyTopic: 'cats_topic_reply',
+  replySubscription: 'cats_subscription_reply',
+  requestTimeout: 5000,
+});
+
+client.send('sum', [1, 2, 3]); // valid for 5 seconds
+client.send('sum', new GCPubSubRecord([1, 2, 3], { timeout: 500 }));
+client.emit('price_changed', new GCPubSubRecord(price, { timeout: 60000 }));
+```
+
+The client sends the timeout in milliseconds in the `timeout` attribute of the message. `send()` fails with an RxJS `TimeoutError` once it has waited that long for the reply, and drops a reply that comes later. A server that receives the message after its timeout has run out, counted from when Pub/Sub received it (the message's `publishTime`), drops it without running its handler, logs a warning and acknowledges it, also when `noAck` is `false`. This keeps a server that falls behind, or that comes back after an outage, from handling requests nobody waits for anymore. The timeout is checked only when a message is received: a handler that has started is not stopped. `requestTimeout` does not apply to `emit()`.
+
+The server compares Pub/Sub's clock with its own, so keep its clock in sync. A message from another publisher that has a `timeout` attribute holding a positive number is dropped the same way.
 
 #### Subscription options
 

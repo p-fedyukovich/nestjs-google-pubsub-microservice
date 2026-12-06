@@ -15,6 +15,7 @@ import {
   Server,
 } from '@nestjs/microservices';
 import { Logger } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { isUndefined } from '@nestjs/common/utils/shared.utils';
 
 import {
@@ -31,6 +32,8 @@ import {
   GC_PUBSUB_DEFAULT_SUBSCRIPTION,
   GC_PUBSUB_DEFAULT_TOPIC,
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
+  GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE,
+  GC_PUBSUB_REPLY_STREAM_ATTRIBUTE,
 } from './gc-pubsub.constants';
 import { GCPubSubContext } from './gc-pubsub.context';
 import { closePubSub, closeSubscription, flushTopic } from './gc-pubsub.utils';
@@ -292,6 +295,22 @@ export class GCPubSubServer
 
     const handler = this.getHandlerByPattern(pattern);
 
+    // A stream is answered with one reply per value. Pub/Sub does not keep
+    // them in order, so each one carries its position for the client to
+    // reorder them, under an id of its own: other servers may answer the same
+    // request. Nest publishes the replies one after the other, and a reply
+    // that fails to publish leaves its position to the next one: a gap would
+    // make the client wait for a reply that never comes.
+    const stream = randomUUID();
+    let seq = 0;
+    const publish = async <T>(data: T) => {
+      await this.sendMessage(data, attributes.replyTo, correlationId, {
+        stream,
+        seq,
+      });
+      seq++;
+    };
+
     if (!handler) {
       const status = 'error';
       const noHandlerPacket = {
@@ -299,15 +318,8 @@ export class GCPubSubServer
         status,
         err: NO_MESSAGE_HANDLER,
       };
-      return this.sendMessage(
-        noHandlerPacket,
-        attributes.replyTo,
-        correlationId,
-      );
+      return publish(noHandlerPacket);
     }
-
-    const publish = <T>(data: T) =>
-      this.sendMessage(data, attributes.replyTo, correlationId);
 
     // handleRequest runs the processing hooks and answers a rejected handler
     // with an error. It returns a promise (typed as void) that then rejects
@@ -330,10 +342,15 @@ export class GCPubSubServer
     }
   }
 
+  /**
+   * @param position - the stream of replies this one belongs to, and its
+   * position in it, sent in the `stream` and `seq` attributes
+   */
   public async sendMessage<T = any>(
     message: T,
     replyTo: string,
     id: string,
+    position?: { stream: string; seq: number },
   ): Promise<void> {
     Object.assign(message, { id });
 
@@ -348,7 +365,16 @@ export class GCPubSubServer
       this.replyTopics.set(replyTo, topic);
     }
 
-    await topic.publishMessage({ json: outgoingResponse, attributes: { id } });
+    await topic.publishMessage({
+      json: outgoingResponse,
+      attributes: {
+        id,
+        ...(position && {
+          [GC_PUBSUB_REPLY_STREAM_ATTRIBUTE]: position.stream,
+          [GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE]: String(position.seq),
+        }),
+      },
+    });
   }
 
   public async createIfNotExists(create: () => Promise<any>) {

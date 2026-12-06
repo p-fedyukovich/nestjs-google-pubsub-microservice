@@ -8,3 +8,14 @@ export const GC_PUBSUB_DEFAULT_INIT = true;
 export const GC_PUBSUB_DEFAULT_CHECK_EXISTENCE = true;
 export const GC_PUBSUB_DEFAULT_USE_ATTRIBUTES = false;
 export const ALREADY_EXISTS = 6;
+/**
+ * Reply attribute identifying the replies one server sends to one request. A
+ * request that several servers answer (one per subscription) gets a stream
+ * of replies from each.
+ */
+export const GC_PUBSUB_REPLY_STREAM_ATTRIBUTE = 'stream';
+/**
+ * Reply attribute holding the position of a reply in its stream (0, 1, 2, …),
+ * so that the client can emit the replies in order
+ */
+export const GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE = 'seq';

@@ -25,6 +25,8 @@ import {
   GC_PUBSUB_DEFAULT_TOPIC,
   GC_PUBSUB_DEFAULT_USE_ATTRIBUTES,
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
+  GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE,
+  GC_PUBSUB_REPLY_STREAM_ATTRIBUTE,
 } from './gc-pubsub.constants';
 import {
   GCPubSubOptions,
@@ -61,6 +63,15 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected readonly topicCheckExistence: boolean;
   protected readonly replySubscriptionFilter: string | undefined;
   protected readonly replySubscriptionOptions: GCPubSubSubscriptionOptions;
+  /**
+   * For each pending request, and each stream of replies to it (one per
+   * server that answers it): the position of the next reply to emit, and the
+   * later replies received before it
+   */
+  protected readonly replySequences = new Map<
+    string,
+    Map<string, { next: number; received: Map<number, WritePacket> }>
+  >();
 
   constructor(protected readonly options: GCPubSubOptions) {
     super();
@@ -315,7 +326,10 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         callback({ err: new Error('Topic is not created') });
       }
 
-      return () => this.routingMap.delete(packet.id);
+      return () => {
+        this.routingMap.delete(packet.id);
+        this.replySequences.delete(packet.id);
+      };
     } catch (err) {
       callback({ err });
     }
@@ -347,20 +361,73 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       return false;
     }
 
-    if (err || isDisposed) {
-      callback({
-        err,
-        response,
-        isDisposed,
-      });
+    const packet: WritePacket =
+      err || isDisposed ? { err, response, isDisposed } : { err, response };
+
+    const seq = Number(message.attributes[GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE]);
+    if (!Number.isSafeInteger(seq) || seq < 0) {
+      // Older servers don't number their replies: emitted as they arrive
+      callback(packet);
     } else {
-      callback({
-        err,
-        response,
-      });
+      this.emitInOrder(
+        correlationId,
+        callback as (packet: WritePacket) => void,
+        message.attributes[GC_PUBSUB_REPLY_STREAM_ATTRIBUTE] ?? '',
+        seq,
+        packet,
+      );
     }
 
     return true;
+  }
+
+  /**
+   * Pub/Sub does not deliver the replies of a stream in the order they were
+   * published, so a reply is held until every earlier one of its stream has
+   * been emitted. Otherwise the last reply, which completes the observable,
+   * could drop the values still on their way. A reply delivered again is
+   * dropped.
+   */
+  protected emitInOrder(
+    correlationId: string,
+    callback: (packet: WritePacket) => void,
+    stream: string,
+    seq: number,
+    packet: WritePacket,
+  ): void {
+    let streams = this.replySequences.get(correlationId);
+    if (!streams) {
+      streams = new Map();
+      this.replySequences.set(correlationId, streams);
+    }
+    let state = streams.get(stream);
+    if (!state) {
+      state = { next: 0, received: new Map() };
+      streams.set(stream, state);
+    }
+
+    if (seq < state.next || state.received.has(seq)) {
+      return;
+    }
+    state.received.set(seq, packet);
+
+    while (state.received.has(state.next)) {
+      const next = state.received.get(state.next);
+      state.received.delete(state.next);
+      state.next++;
+
+      callback(next);
+
+      if (next.err || next.isDisposed) {
+        this.replySequences.delete(correlationId);
+        return;
+      }
+      if (this.routingMap.get(correlationId) !== callback) {
+        // The observable completed, failed or was unsubscribed from, and its
+        // teardown forgot the replies held for it
+        return;
+      }
+    }
   }
 
   /**

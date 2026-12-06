@@ -1,3 +1,9 @@
+## [12.8.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.7.1...v12.8.0) (2026-12-06)
+
+### Features
+
+* **client:** create a reply topic and subscription per connection ([7c2bb74](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/7c2bb74409479139e94fa7f81edd84ade3991cfc))
+
 ## [12.7.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.7.0...v12.7.1) (2026-12-06)
 
 ### Bug Fixes

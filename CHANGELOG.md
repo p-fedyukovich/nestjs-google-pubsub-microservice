@@ -1,3 +1,10 @@
+## [12.6.2](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.6.1...v12.6.2) (2026-12-06)
+
+### Bug Fixes
+
+* **client:** acknowledge every reply it receives ([6522583](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/652258397404be9055c943a7591b770d7ac5e941))
+* **server:** release the client when listen() fails or runs again ([4054ff2](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/4054ff2d55c9c2363dea389746627ba9a629ec1e))
+
 ## [12.6.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.6.0...v12.6.1) (2026-12-06)
 
 ### Bug Fixes

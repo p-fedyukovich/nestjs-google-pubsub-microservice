@@ -257,6 +257,10 @@ export class GCPubSubServer
     this.replyTopics.clear();
 
     await closePubSub(this.client, this.logger);
+    // Released, so that unwrap() and on() don't hand out or listen to
+    // closed instances; listen() creates new ones
+    this.client = null;
+    this.subscription = null;
     this.pendingEventListeners = [];
   }
 
@@ -435,6 +439,10 @@ export class GCPubSubServer
 
     let topic = this.replyTopics.get(replyTo);
     if (!topic) {
+      if (!this.client) {
+        // A handler that outlived close()'s grace period
+        throw new Error(`Reply to '${replyTo}' not sent: the server is closed`);
+      }
       topic = this.client.topic(replyTo, this.publisherConfig);
       // Kept so that close() flushes the same instance that batched the reply
       this.replyTopics.set(replyTo, topic);

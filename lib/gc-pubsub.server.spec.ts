@@ -364,6 +364,35 @@ describe('GCPubSubServer', () => {
       expect(pubsub.close.called).to.be.true;
     });
 
+    it('should no longer hand out the closed client', () => {
+      expect(() => server.unwrap()).to.throw('Client is not initialized.');
+    });
+
+    it('should attach a listener added after close() on the next listen()', async () => {
+      const listener = () => {};
+      const isAttached = () =>
+        subscriptionMock.on.calledWith('error', listener) as boolean;
+
+      server.on('error', listener);
+      expect(isAttached()).to.be.false;
+
+      await server.listen(() => {});
+      expect(isAttached()).to.be.true;
+    });
+
+    it('should fail a reply sent after close() with a clear error', async () => {
+      let error: Error | undefined;
+      try {
+        await server.sendMessage({}, 'replyTo', '1');
+      } catch (err) {
+        error = err as Error;
+      }
+
+      expect(error?.message).to.eq(
+        "Reply to 'replyTo' not sent: the server is closed",
+      );
+    });
+
     it('should flush the topic instances that published replies', async () => {
       server = getInstance({});
       await server.listen(() => {});

@@ -55,6 +55,10 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected readonly replySubscriptionName?: string;
   protected readonly clientConfig: ClientConfig;
   protected readonly subscriberConfig: SubscriberOptions;
+  /**
+   * The noAck option. It has no effect on the client, which acknowledges
+   * every reply it receives; kept for subclasses that read it.
+   */
   protected readonly noAck: boolean;
   protected readonly useAttributes: boolean;
 
@@ -248,10 +252,13 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
             this.logger.debug(
               `Dropped reply '${message.id}': no pending request matches its id`,
             );
-            message.ack();
-          } else if (this.noAck) {
-            message.ack();
           }
+          // Acked whatever noAck says. A dropped reply is never wanted, and
+          // nothing else can ack a handled one, since handlers never see it.
+          // Left unacked, it would hold a place in the subscriber's flow
+          // control (1000 messages by default) until its lease ran out, and
+          // once those are taken the client would receive no reply at all.
+          message.ack();
         })
         .on('error', (err: any) => this.logger.error(err));
     }

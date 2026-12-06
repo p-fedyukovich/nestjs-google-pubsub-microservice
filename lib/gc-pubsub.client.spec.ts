@@ -672,7 +672,7 @@ describe('GCPubSubClient', () => {
           expect(reply.nack.called).to.be.false;
         });
 
-        it(`should ${noAck ? '' : 'not '}ack a reply to a pending request`, async () => {
+        it('should ack a reply to a pending request', async () => {
           const callback = sandbox.spy();
           client['routingMap'].set('1', callback);
           const reply = createReply(
@@ -680,7 +680,7 @@ describe('GCPubSubClient', () => {
           );
           await receive(reply);
           expect(callback.calledOnce).to.be.true;
-          expect(reply.ack.called).to.eq(noAck);
+          expect(reply.ack.calledOnce).to.be.true;
           expect(reply.nack.called).to.be.false;
         });
       });

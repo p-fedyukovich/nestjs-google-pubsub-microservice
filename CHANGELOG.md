@@ -1,3 +1,9 @@
+## [12.7.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.6.2...v12.7.0) (2026-12-06)
+
+### Features
+
+* emit the status of the server and the client ([0583f6e](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/0583f6e1917e1206e53e3188d4f4a6ab13bdb086))
+
 ## [12.6.2](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.6.1...v12.6.2) (2026-12-06)
 
 ### Bug Fixes

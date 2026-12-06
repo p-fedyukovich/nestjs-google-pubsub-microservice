@@ -774,7 +774,7 @@ describe('GCPubSubClient', () => {
         (client as any).topic = topicMock;
         sandbox
           .stub(client, 'assignPacketId' as any)
-          .callsFake((packet) => Object.assign(packet, { id }));
+          .callsFake((packet) => Object.assign(packet as object, { id }));
       });
 
       it('should emit every value in order and complete after the last one', async () => {
@@ -948,7 +948,8 @@ describe('GCPubSubClient', () => {
         replyTopic: 'replyTopic',
         replySubscription: 'replySubcription',
       });
-      let resolveCreate: () => void;
+      // Assigned by the Promise executor, which runs synchronously
+      let resolveCreate!: () => void;
       topicMock.create = sandbox
         .stub()
         .returns(new Promise<void>((resolve) => (resolveCreate = resolve)));
@@ -1081,14 +1082,14 @@ describe('GCPubSubClient', () => {
           it(`should reject an event whose record sets the reserved "${key}" attribute`, async () => {
             const data = new GCPubSubRecord(1, { attributes: { [key]: 'x' } });
 
-            let error: Error;
+            let error: Error | undefined;
             try {
               await client['dispatchEvent']({ pattern: 'event', data });
             } catch (err) {
               error = err as Error;
             }
 
-            expect(error.message).to.include(`"${key}"`);
+            expect(error?.message).to.include(`"${key}"`);
             expect(topicMock.publishMessage.called).to.be.false;
           });
 
@@ -1269,7 +1270,9 @@ describe('GCPubSubClient', () => {
       it('should not fail a request answered in time', async () => {
         sandbox
           .stub(client, 'assignPacketId' as any)
-          .callsFake((packet) => Object.assign(packet, { id: 'req-1' }));
+          .callsFake((packet) =>
+            Object.assign(packet as object, { id: 'req-1' }),
+          );
         const { result, teardown } = request(1);
 
         await client.handleResponse({

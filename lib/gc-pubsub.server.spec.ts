@@ -198,6 +198,57 @@ describe('GCPubSubServer', () => {
       });
     });
 
+    describe('when it fails', () => {
+      const listen = async () => {
+        try {
+          await server.listen(() => {});
+        } catch (err) {
+          return err as Error;
+        }
+        return undefined;
+      };
+
+      beforeEach(() => {
+        server = getInstance({});
+        subscriptionMock.create.rejects(
+          Object.assign(new Error('denied'), { code: 7 }),
+        );
+      });
+
+      it('should close the PubSub client it created and throw', async () => {
+        const error = await listen();
+
+        expect(error?.message).to.eq('denied');
+        expect(pubsub.close.calledOnce).to.be.true;
+        expect(() => server.unwrap()).to.throw('Client is not initialized.');
+      });
+
+      it('should keep the listeners queued with on() for the next listen()', async () => {
+        const listener = () => {};
+        server.on('error', listener);
+
+        await listen();
+        subscriptionMock.create.resolves();
+        await server.listen(() => {});
+
+        expect(subscriptionMock.on.calledWith('error', listener)).to.be.true;
+      });
+    });
+
+    describe('when it is listening already', () => {
+      it('should release the previous client and subscription first', async () => {
+        server = getInstance({});
+        await server.listen(() => {});
+
+        await server.listen(() => {});
+
+        expect(subscriptionMock.close.calledOnce).to.be.true;
+        expect(pubsub.close.calledOnce).to.be.true;
+        expect(createClient.calledTwice).to.be.true;
+        expect(server.unwrap()).to.eq(pubsub);
+      });
+    });
+
     describe('when init is false and topicInit is true', () => {
       beforeEach(async () => {
         server = getInstance({ init: false, topicInit: true });

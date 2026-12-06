@@ -133,9 +133,55 @@ export class GCPubSubServer
   }
 
   public async listen(callback: () => void) {
+    if (this.client) {
+      // Listening already: the previous client and subscription are
+      // released first, as close() does, instead of being left open
+      await this.close();
+    }
     this.isClosing = false;
     const client = this.createClient();
     this.client = client;
+
+    let subscription: Subscription;
+    try {
+      subscription = await this.provision(client);
+    } catch (error) {
+      // A listen() that fails leaves no open client behind, and a later one
+      // starts afresh. Listeners queued with on() stay queued for it.
+      await closePubSub(client, this.logger);
+      this.client = null;
+      this.subscription = null;
+      throw error;
+    }
+
+    this.pendingEventListeners.forEach(({ event, callback }) => {
+      subscription.on(event, callback as any);
+    });
+    this.pendingEventListeners = [];
+
+    subscription
+      .on('message', (message: Message) => {
+        if (this.isClosing) {
+          // Neither acked nor nacked: closing the subscription nacks it, so
+          // Pub/Sub redelivers it, possibly to another instance
+          return;
+        }
+        const settled = this.processMessage(message).finally(() =>
+          this.messagesInFlight.delete(settled),
+        );
+        this.messagesInFlight.add(settled);
+        return settled;
+      })
+      .on('error', (err: any) => this.logger.error(err));
+
+    callback();
+  }
+
+  /**
+   * Creates or checks the topic and the subscription, as the options ask,
+   * and gives the subscription to listen to
+   */
+  protected async provision(client: PubSub): Promise<Subscription> {
     const topic = client.topic(this.topicName);
 
     await this.ensureResource(
@@ -172,27 +218,7 @@ export class GCPubSubServer
       { init: this.init, checkExistence: this.checkExistence },
     );
 
-    this.pendingEventListeners.forEach(({ event, callback }) => {
-      subscription.on(event, callback as any);
-    });
-    this.pendingEventListeners = [];
-
-    subscription
-      .on('message', (message: Message) => {
-        if (this.isClosing) {
-          // Neither acked nor nacked: closing the subscription nacks it, so
-          // Pub/Sub redelivers it, possibly to another instance
-          return;
-        }
-        const settled = this.processMessage(message).finally(() =>
-          this.messagesInFlight.delete(settled),
-        );
-        this.messagesInFlight.add(settled);
-        return settled;
-      })
-      .on('error', (err: any) => this.logger.error(err));
-
-    callback();
+    return subscription;
   }
 
   /**

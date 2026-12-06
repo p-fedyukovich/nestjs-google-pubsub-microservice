@@ -85,6 +85,14 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
     <td>If <code>false</code>, topics and subscriptions will not be checked, only used. This only applies when <code>init</code> is <code>false</code></td>
   </tr>
   <tr>
+    <td><code>topicInit</code></td>
+    <td>Overrides <code>init</code> for the topic named in <code>topic</code> only. The reply topic and the subscriptions still follow <code>init</code> (see <a href="#topics-owned-by-another-project">Topics owned by another project</a>). Default: the value of <code>init</code></td>
+  </tr>
+  <tr>
+    <td><code>topicCheckExistence</code></td>
+    <td>Overrides <code>checkExistence</code> for the topic named in <code>topic</code> only. This only applies when <code>topicInit</code> is <code>false</code>. Default: the value of <code>checkExistence</code></td>
+  </tr>
+  <tr>
     <td><code>useAttributes</code></td>
     <td>Only applicable for client. If <code>true</code>, <code>pattern</code> and <code>correlationId</code> will be sent via message attributes. This is useful if message consumer is not NestJs microservice or you have message filtering on subscription</td>
   </tr>
@@ -188,6 +196,22 @@ const server = new GCPubSubServer({
 ```
 
 They are applied only when the transport creates the subscription (`init: true`, the default). A subscription that already exists keeps its settings. `subscriptionFilter`, `replySubscriptionFilter` and `enableMessageOrdering` take precedence over the same fields in these options. `scopedEnvKey` is not added to the topic names inside them, such as `deadLetterTopic`, which must be full resource names. The dead-letter topic is not created, and the Pub/Sub service account needs permission to publish to it and to subscribe to the subscription.
+
+#### Topics owned by another project
+
+To subscribe to a topic in a project you don't manage, where you may only attach subscriptions to it (`pubsub.topics.attachSubscription`), the server must not create the topic or check that it exists, since both need more permissions, but it can still create its own subscription. Set `topicInit` and `topicCheckExistence` to `false` and give the topic's full resource name:
+
+```typescript
+const server = new GCPubSubServer({
+  client: { projectId: 'my-project' },
+  topic: 'projects/other-project/topics/orders',
+  subscription: 'orders-service',
+  topicInit: false,
+  topicCheckExistence: false,
+});
+```
+
+The subscription is created in the client's project (`my-project`). On the client, the same options let it publish to a topic it may only publish to, while its reply topic and reply subscription are still created. Don't combine a full resource name with `scopedEnvKey`, which is prepended to it.
 
 #### Context
 

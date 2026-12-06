@@ -134,6 +134,67 @@ describe('GCPubSubServer', () => {
       });
     });
 
+    describe('when topicInit and topicCheckExistence are false', () => {
+      beforeEach(async () => {
+        server = getInstance({
+          topicInit: false,
+          topicCheckExistence: false,
+        });
+
+        await server.listen(() => {});
+      });
+
+      it('should neither create nor check the topic', () => {
+        expect(topicMock.create.called).to.be.false;
+        expect(topicMock.exists.called).to.be.false;
+      });
+
+      it('should still create the subscription', () => {
+        expect(subscriptionMock.create.called).to.be.true;
+      });
+    });
+
+    describe('when topicInit is false', () => {
+      beforeEach(async () => {
+        server = getInstance({ topicInit: false });
+      });
+
+      it('should check the topic exists and create the subscription', async () => {
+        await server.listen(() => {});
+
+        expect(topicMock.create.called).to.be.false;
+        expect(topicMock.exists.called).to.be.true;
+        expect(subscriptionMock.create.called).to.be.true;
+      });
+
+      it('should fail without creating the subscription when the topic does not exist', async () => {
+        topicMock.exists.resolves([false]);
+
+        let error: Error | undefined;
+        try {
+          await server.listen(() => {});
+        } catch (err) {
+          error = err as Error;
+        }
+
+        expect(error?.message).to.contain('topic default_topic does not exist');
+        expect(subscriptionMock.create.called).to.be.false;
+      });
+    });
+
+    describe('when init is false and topicInit is true', () => {
+      beforeEach(async () => {
+        server = getInstance({ init: false, topicInit: true });
+        await server.listen(() => {});
+      });
+
+      it('should create the topic and only check the subscription', () => {
+        expect(topicMock.create.called).to.be.true;
+        expect(subscriptionMock.create.called).to.be.false;
+        expect(subscriptionMock.exists.called).to.be.true;
+      });
+    });
+
     describe('when subscriptionFilter is provided', () => {
       const filter = 'attributes.type = "order"';
 

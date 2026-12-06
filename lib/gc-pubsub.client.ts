@@ -57,6 +57,8 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected init: boolean;
   protected readonly scopedEnvKey: string | null;
   protected readonly checkExistence: boolean;
+  protected readonly topicInit: boolean;
+  protected readonly topicCheckExistence: boolean;
   protected readonly replySubscriptionFilter: string | undefined;
   protected readonly replySubscriptionOptions: GCPubSubSubscriptionOptions;
 
@@ -90,6 +92,9 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       this.options.useAttributes ?? GC_PUBSUB_DEFAULT_USE_ATTRIBUTES;
     this.checkExistence =
       this.options.checkExistence ?? GC_PUBSUB_DEFAULT_CHECK_EXISTENCE;
+    this.topicInit = this.options.topicInit ?? this.init;
+    this.topicCheckExistence =
+      this.options.topicCheckExistence ?? this.checkExistence;
 
     this.replySubscriptionFilter = this.options.replySubscriptionFilter;
     this.replySubscriptionOptions = this.options.replySubscriptionOptions ?? {};
@@ -141,9 +146,9 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
 
     this.topic = this.client.topic(this.topicName, this.publisherConfig);
 
-    if (this.init) {
+    if (this.topicInit) {
       await this.createIfNotExists(this.topic.create.bind(this.topic));
-    } else if (this.checkExistence) {
+    } else if (this.topicCheckExistence) {
       const [topicExists] = await this.topic.exists();
 
       if (!topicExists) {

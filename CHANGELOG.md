@@ -1,3 +1,10 @@
+## [12.6.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.6.0...v12.6.1) (2026-12-06)
+
+### Bug Fixes
+
+* embed the typescript sources in the published source maps ([77ed955](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/77ed955ddec6ad99fd1349fca5db823e9e628efd))
+* **server:** release the client and subscription in close() ([4f39d17](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/4f39d17ef2d5ecffaaecef6da1efbe2f0afa52a9))
+
 ## [12.6.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.5.1...v12.6.0) (2026-12-06)
 
 ### Features

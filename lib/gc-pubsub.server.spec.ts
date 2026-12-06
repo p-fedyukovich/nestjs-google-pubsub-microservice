@@ -615,6 +615,127 @@ describe('GCPubSubServer', () => {
     });
   });
 
+  describe('getPattern', () => {
+    let getPattern: sinon.SinonStub;
+    let handler: sinon.SinonStub;
+    let error: sinon.SinonStub;
+
+    const handledWith = () => {
+      expect(handler.calledOnce).to.be.true;
+      const [data, context] = handler.getCall(0).args;
+      return { data, context };
+    };
+
+    beforeEach(async () => {
+      getPattern = sinon
+        .stub()
+        .callsFake((message: Message) => message.attributes.eventType);
+      server = getInstance({ getPattern });
+      error = server['logger'].error as sinon.SinonStub;
+      handler = sinon.stub().resolves();
+      server.addHandler('OBJECT_FINALIZE', handler, true);
+      await server.listen(() => {});
+    });
+
+    it('should route a message with no pattern by it, with its whole body as the data', async () => {
+      const body = { bucket: 'b', name: 'n', id: 'b/n/1' };
+      const message = createMockMessage(body, { eventType: 'OBJECT_FINALIZE' });
+
+      await server.handleMessage(message);
+
+      expect(getPattern.calledOnceWith(message)).to.be.true;
+      const { data, context } = handledWith();
+      expect(data).to.eql(body);
+      expect(context.getMessage()).to.eq(message);
+      expect(context.getPattern()).to.eq('OBJECT_FINALIZE');
+    });
+
+    it('should handle a body with data and id fields as an event, not as a request', async () => {
+      const cloudEvent = {
+        specversion: '1.0',
+        id: 'event-1',
+        type: 'OBJECT_FINALIZE',
+        data: { name: 'n' },
+      };
+
+      await server.handleMessage(
+        createMockMessage(cloudEvent, { eventType: 'OBJECT_FINALIZE' }),
+      );
+
+      expect(handledWith().data).to.eql(cloudEvent);
+      expect(topicMock.publishMessage.called).to.be.false;
+    });
+
+    it('should pass a body that is not JSON as a Buffer', async () => {
+      await server.handleMessage(
+        createMockMessage('not json', { eventType: 'OBJECT_FINALIZE' }),
+      );
+
+      const { data } = handledWith();
+      expect(Buffer.isBuffer(data)).to.be.true;
+      expect(data.toString()).to.eq('not json');
+      expect(error.called).to.be.false;
+    });
+
+    it('should pass an empty body as an empty Buffer', async () => {
+      await server.handleMessage(
+        createMockMessage('', { eventType: 'OBJECT_FINALIZE' }),
+      );
+
+      const { data } = handledWith();
+      expect(Buffer.isBuffer(data)).to.be.true;
+      expect(data.length).to.eq(0);
+    });
+
+    it('should accept an object pattern', async () => {
+      const objectHandler = sinon.stub().resolves();
+      server.addHandler({ type: 'storage' }, objectHandler, true);
+      getPattern.returns({ type: 'storage' });
+
+      await server.handleMessage(createMockMessage({ name: 'n' }, {}));
+
+      expect(objectHandler.calledOnce).to.be.true;
+      expect(objectHandler.getCall(0).args[0]).to.eql({ name: 'n' });
+    });
+
+    it('should not be called for a packet with a pattern in its body', async () => {
+      await server.handleMessage(
+        createMockMessage({ pattern: 'OBJECT_FINALIZE', data: 42 }, {}),
+      );
+
+      expect(getPattern.called).to.be.false;
+      expect(handledWith().data).to.eq(42);
+    });
+
+    it('should not be called for a message with a pattern attribute', async () => {
+      await server.handleMessage(
+        createMockMessage(42, { pattern: 'OBJECT_FINALIZE' }),
+      );
+
+      expect(getPattern.called).to.be.false;
+      expect(handledWith().data).to.eq(42);
+    });
+
+    it('should leave a message unrouted when it returns undefined', async () => {
+      await server.handleMessage(createMockMessage('not json', {}));
+
+      expect(getPattern.calledOnce).to.be.true;
+      expect(handler.called).to.be.false;
+      expect(error.calledWithMatch(/Unsupported JSON message data format/)).to
+        .be.true;
+    });
+
+    it('should drop the message and log when it throws', async () => {
+      getPattern.throws(new Error('bad resolver'));
+
+      await server.handleMessage(createMockMessage({ name: 'n' }, {}));
+
+      expect(handler.called).to.be.false;
+      expect(error.calledWithMatch(/getPattern failed for message 'id'/)).to.be
+        .true;
+    });
+  });
+
   describe('message acknowledgment behavior', () => {
     const msg = {
       pattern: 'test',

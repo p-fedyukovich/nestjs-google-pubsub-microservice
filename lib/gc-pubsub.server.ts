@@ -11,6 +11,7 @@ import { Observable } from 'rxjs';
 import {
   CustomTransportStrategy,
   IncomingRequest,
+  MsPattern,
   OutgoingResponse,
   Server,
 } from '@nestjs/microservices';
@@ -61,6 +62,7 @@ export class GCPubSubServer
   protected readonly subscriptionFilter: string | undefined;
   protected readonly enableMessageOrdering: boolean;
   protected readonly subscriptionOptions: GCPubSubSubscriptionOptions;
+  protected readonly resolvePattern: GCPubSubOptions['getPattern'];
   protected pendingEventListeners: Array<{
     event: keyof GCPubSubEvents;
     callback: GCPubSubEvents[keyof GCPubSubEvents];
@@ -104,6 +106,7 @@ export class GCPubSubServer
     this.subscriptionFilter = this.options.subscriptionFilter;
     this.enableMessageOrdering = this.options.enableMessageOrdering ?? false;
     this.subscriptionOptions = this.options.subscriptionOptions ?? {};
+    this.resolvePattern = this.options.getPattern;
 
     this.replyTopics = new Map();
 
@@ -250,24 +253,57 @@ export class GCPubSubServer
   public async handleMessage(message: Message) {
     const { data, attributes } = message;
     let rawMessage;
+    let isJson = true;
     try {
       rawMessage = JSON.parse(data.toString());
     } catch {
+      isJson = false;
+    }
+
+    let packet: IncomingRequest | undefined;
+    if (isJson) {
+      packet = this.deserializer.deserialize(
+        attributes.pattern
+          ? { data: rawMessage, id: attributes.id, pattern: attributes.pattern }
+          : rawMessage,
+      ) as IncomingRequest;
+    }
+
+    if (
+      !attributes.pattern &&
+      isUndefined(packet?.pattern) &&
+      this.resolvePattern
+    ) {
+      // Not sent by a Nest client: the message is routed by the pattern the
+      // resolver gives it and handled as an event, with its whole body as
+      // the data. The deserializer is skipped, since it would read a body
+      // that happens to have data or id fields (a CloudEvent) as a packet
+      let externalPattern: MsPattern | undefined;
+      try {
+        externalPattern = this.resolvePattern(message);
+      } catch (err) {
+        this.logger.error(
+          `getPattern failed for message '${message.id}', so it is dropped`,
+        );
+        this.logger.error(err);
+        return;
+      }
+
+      if (!isUndefined(externalPattern)) {
+        const pattern = this.getPatternAsString(externalPattern);
+        return this.handleEvent(
+          pattern,
+          { pattern, data: isJson ? rawMessage : data },
+          new GCPubSubContext([message, pattern]),
+        );
+      }
+    }
+
+    if (!isJson) {
       this.logger.error(
         `Unsupported JSON message data format for message '${message.id}'`,
       );
       return;
-    }
-
-    let packet;
-    if (attributes.pattern) {
-      packet = this.deserializer.deserialize({
-        data: rawMessage,
-        id: attributes.id,
-        pattern: attributes.pattern,
-      }) as IncomingRequest;
-    } else {
-      packet = this.deserializer.deserialize(rawMessage) as IncomingRequest;
     }
 
     const pattern = this.getPatternAsString(packet.pattern);

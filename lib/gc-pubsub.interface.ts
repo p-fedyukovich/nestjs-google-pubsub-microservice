@@ -127,9 +127,10 @@ export interface GCPubSubClientOptions extends GCPubSubCommonOptions {
   useAttributes?: boolean;
   /**
    * Milliseconds a request sent with `send()` stays valid for. The client
-   * fails the request with a `TimeoutError` once it has waited that long for
-   * the reply, and a server that receives it later drops it without running
-   * its handler. A `GCPubSubRecord` timeout overrides it.
+   * fails the request with a `TimeoutError` if its whole response, every
+   * value of a stream included, has not arrived by then, and a server that
+   * receives it later drops it without running its handler. A
+   * `GCPubSubRecord` timeout overrides it.
    */
   requestTimeout?: number;
 }

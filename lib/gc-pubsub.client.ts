@@ -39,6 +39,7 @@ import {
   closeSubscription,
   flushTopic,
   normalizeTimeout,
+  scopeName,
   unwrapRecord,
 } from './gc-pubsub.utils';
 import { GCPubSubEvents } from './gc-pubsub.events';
@@ -84,8 +85,10 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
 
     this.scopedEnvKey = this.options.scopedEnvKey ?? '';
 
-    this.topicName = this.options.topic || GC_PUBSUB_DEFAULT_TOPIC;
-    this.topicName = `${this.scopedEnvKey}${this.topicName}`;
+    this.topicName = scopeName(
+      this.scopedEnvKey,
+      this.options.topic || GC_PUBSUB_DEFAULT_TOPIC,
+    );
 
     this.subscriberConfig =
       this.options.subscriber || GC_PUBSUB_DEFAULT_SUBSCRIBER_CONFIG;
@@ -94,11 +97,11 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       this.options.publisher || GC_PUBSUB_DEFAULT_PUBLISHER_CONFIG;
 
     this.replyTopicName = this.options.replyTopic
-      ? `${this.scopedEnvKey}${this.options.replyTopic}`
+      ? scopeName(this.scopedEnvKey, this.options.replyTopic)
       : undefined;
 
     this.replySubscriptionName = this.options.replySubscription
-      ? `${this.scopedEnvKey}${this.options.replySubscription}`
+      ? scopeName(this.scopedEnvKey, this.options.replySubscription)
       : undefined;
 
     this.noAck = this.options.noAck ?? GC_PUBSUB_DEFAULT_NO_ACK;
@@ -217,7 +220,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       } else if (this.checkExistence) {
         const [exists] = await this.replySubscription.exists();
         if (!exists) {
-          const message = `PubSub client is not connected: subscription ${this.replySubscription} does not exist`;
+          const message = `PubSub client is not connected: subscription ${this.replySubscriptionName} does not exist`;
           this.logger.error(message);
           throw new Error(message);
         }

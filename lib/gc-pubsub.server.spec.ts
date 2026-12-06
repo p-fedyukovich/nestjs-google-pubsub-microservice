@@ -64,6 +64,19 @@ describe('GCPubSubServer', () => {
           `${scopedEnvKey}default_subscription`,
         );
       });
+
+      it('should use full resource names as they are', () => {
+        server = getInstance({
+          scopedEnvKey: 'my-key',
+          topic: 'projects/other/topics/orders',
+          subscription: 'projects/mine/subscriptions/orders-service',
+        });
+
+        expect(server['topicName']).to.eq('projects/other/topics/orders');
+        expect(server['subscriptionName']).to.eq(
+          'projects/mine/subscriptions/orders-service',
+        );
+      });
     });
   });
 

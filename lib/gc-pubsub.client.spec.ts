@@ -41,6 +41,27 @@ describe('GCPubSubClient', () => {
       });
     });
 
+    describe('when the scopedEnvKey is defined and names are full resource names', () => {
+      beforeEach(() => {
+        client = getInstance({
+          topic: 'projects/other/topics/orders',
+          replyTopic: 'projects/mine/topics/orders-reply',
+          replySubscription: 'replySubscription',
+          scopedEnvKey: 'my-key',
+        });
+      });
+
+      it('should use the full resource names as they are and scope the others', () => {
+        expect(client['topicName']).to.be.eq('projects/other/topics/orders');
+        expect(client['replyTopicName']).to.be.eq(
+          'projects/mine/topics/orders-reply',
+        );
+        expect(client['replySubscriptionName']).to.be.eq(
+          'my-keyreplySubscription',
+        );
+      });
+    });
+
     describe('when the replyTopic and the replySubscription are not defined', () => {
       beforeEach(() => {
         client = getInstance({
@@ -351,6 +372,30 @@ describe('GCPubSubClient', () => {
 
         expect(error?.message).to.contain('topic topic does not exist');
         expect(topicMock.create.called).to.be.false;
+      });
+    });
+
+    describe('when init is false and the reply subscription does not exist', () => {
+      beforeEach(() => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+          init: false,
+        });
+        subscriptionMock.exists.resolves([false]);
+      });
+
+      it('should fail to connect, naming the subscription', async () => {
+        let error: Error | undefined;
+        try {
+          await client.connect();
+        } catch (err) {
+          error = err as Error;
+        }
+
+        expect(error?.message).to.eq(
+          'PubSub client is not connected: subscription replySubscription does not exist',
+        );
       });
     });
 

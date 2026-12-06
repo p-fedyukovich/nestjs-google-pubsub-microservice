@@ -300,6 +300,80 @@ describe('GCPubSubClient', () => {
       });
     });
 
+    describe('when topicInit and topicCheckExistence are false', () => {
+      let replyTopicMock: any;
+
+      beforeEach(async () => {
+        client = getInstance({
+          topic: 'topic',
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+          topicInit: false,
+          topicCheckExistence: false,
+        });
+
+        replyTopicMock = {
+          ...topicMock,
+          create: sandbox.stub().resolves(),
+          exists: sandbox.stub().resolves([true]),
+        };
+        pubsub.topic.callsFake((name: string) =>
+          name === 'replyTopic' ? replyTopicMock : topicMock,
+        );
+
+        await client.connect();
+      });
+
+      it('should neither create nor check the request topic', () => {
+        expect(topicMock.create.called).to.be.false;
+        expect(topicMock.exists.called).to.be.false;
+      });
+
+      it('should still create the reply topic and subscription', () => {
+        expect(replyTopicMock.create.called).to.be.true;
+        expect(subscriptionMock.create.called).to.be.true;
+      });
+    });
+
+    describe('when topicInit is false and the topic does not exist', () => {
+      beforeEach(() => {
+        client = getInstance({ topic: 'topic', topicInit: false });
+        topicMock.exists.resolves([false]);
+      });
+
+      it('should fail to connect', async () => {
+        let error: Error | undefined;
+        try {
+          await client.connect();
+        } catch (err) {
+          error = err as Error;
+        }
+
+        expect(error?.message).to.contain('topic topic does not exist');
+        expect(topicMock.create.called).to.be.false;
+      });
+    });
+
+    describe('when init is false and topicInit is true', () => {
+      beforeEach(async () => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+          init: false,
+          topicInit: true,
+        });
+
+        await client.connect();
+      });
+
+      it('should create the request topic and only check the reply resources', () => {
+        expect(topicMock.create.calledOnce).to.be.true;
+        expect(topicMock.exists.calledOnce).to.be.true;
+        expect(subscriptionMock.create.called).to.be.false;
+        expect(subscriptionMock.exists.called).to.be.true;
+      });
+    });
+
     describe('when replySubscriptionFilter is provided', () => {
       const filter = 'attributes.type = "reply"';
 

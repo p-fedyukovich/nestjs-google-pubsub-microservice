@@ -52,6 +52,8 @@ export class GCPubSubServer
   protected readonly replyTopics: Map<string, Topic>;
   protected readonly init: boolean;
   protected readonly checkExistence: boolean;
+  protected readonly topicInit: boolean;
+  protected readonly topicCheckExistence: boolean;
   protected readonly scopedEnvKey: string | null;
   protected readonly subscriptionFilter: string | undefined;
   protected readonly enableMessageOrdering: boolean;
@@ -92,6 +94,9 @@ export class GCPubSubServer
     this.init = this.options.init ?? GC_PUBSUB_DEFAULT_INIT;
     this.checkExistence =
       this.options.checkExistence ?? GC_PUBSUB_DEFAULT_CHECK_EXISTENCE;
+    this.topicInit = this.options.topicInit ?? this.init;
+    this.topicCheckExistence =
+      this.options.topicCheckExistence ?? this.checkExistence;
 
     this.subscriptionFilter = this.options.subscriptionFilter;
     this.enableMessageOrdering = this.options.enableMessageOrdering ?? false;
@@ -108,9 +113,9 @@ export class GCPubSubServer
     this.client = this.createClient();
     const topic = this.client.topic(this.topicName);
 
-    if (this.init) {
+    if (this.topicInit) {
       await this.createIfNotExists(topic.create.bind(topic));
-    } else if (this.checkExistence) {
+    } else if (this.topicCheckExistence) {
       const [exists] = await topic.exists();
       if (!exists) {
         const message = `PubSub server is not started: topic ${this.topicName} does not exist`;

@@ -31,6 +31,8 @@ export interface GCPubSubOptions {
   init?: boolean;
   useAttributes?: boolean;
   checkExistence?: boolean;
+  topicInit?: boolean;
+  topicCheckExistence?: boolean;
   scopedEnvKey?: string | null;
   publisher?: PublishOptions;
   subscriber?: SubscriberOptions;

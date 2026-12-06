@@ -17,14 +17,13 @@ import {
 } from '@nestjs/microservices';
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { isUndefined } from '@nestjs/common/utils/shared.utils';
 
 import {
   GCPubSubOptions,
+  GCPubSubServerOptions,
   GCPubSubSubscriptionOptions,
 } from './gc-pubsub.interface';
 import {
-  ALREADY_EXISTS,
   GC_PUBSUB_DEFAULT_CLIENT_CONFIG,
   GC_PUBSUB_DEFAULT_INIT,
   GC_PUBSUB_DEFAULT_NO_ACK,
@@ -41,11 +40,18 @@ import { GCPubSubContext } from './gc-pubsub.context';
 import {
   closePubSub,
   closeSubscription,
+  createIfNotExists,
+  createSubscription,
+  ensureResource,
   flushTopic,
   scopeName,
 } from './gc-pubsub.utils';
-import { NO_MESSAGE_HANDLER } from '@nestjs/microservices/constants';
 import { GCPubSubEvents } from './gc-pubsub.events';
+
+// The error Nest's own transports answer a request without a handler with.
+// It is not exported from the package root, and its other paths are internal
+const NO_MESSAGE_HANDLER =
+  'There is no matching message handler defined in the remote service.';
 
 export class GCPubSubServer
   extends Server<GCPubSubEvents>
@@ -68,7 +74,7 @@ export class GCPubSubServer
   protected readonly subscriptionFilter: string | undefined;
   protected readonly enableMessageOrdering: boolean;
   protected readonly subscriptionOptions: GCPubSubSubscriptionOptions;
-  protected readonly resolvePattern: GCPubSubOptions['getPattern'];
+  protected readonly resolvePattern: GCPubSubServerOptions['getPattern'];
   protected pendingEventListeners: Array<{
     event: keyof GCPubSubEvents;
     callback: GCPubSubEvents[keyof GCPubSubEvents];
@@ -81,6 +87,11 @@ export class GCPubSubServer
   // Dispatched messages that are not acked or nacked yet
   protected readonly messagesInFlight = new Set<Promise<void>>();
 
+  /**
+   * @param options - the common and the server options
+   * (`GCPubSubServerOptions`). The type allows the client ones too, so that
+   * one object can configure both, but they have no effect here.
+   */
   constructor(protected readonly options: GCPubSubOptions) {
     super();
 
@@ -126,47 +137,39 @@ export class GCPubSubServer
     this.client = this.createClient();
     const topic = this.client.topic(this.topicName);
 
-    if (this.topicInit) {
-      await this.createIfNotExists(topic.create.bind(topic));
-    } else if (this.topicCheckExistence) {
-      const [exists] = await topic.exists();
-      if (!exists) {
-        const message = `PubSub server is not started: topic ${this.topicName} does not exist`;
-        this.logger.error(message);
-        throw new Error(message);
-      }
-    }
+    await this.ensureResource(
+      'topic',
+      this.topicName,
+      topic,
+      () => topic.create(),
+      { init: this.topicInit, checkExistence: this.topicCheckExistence },
+    );
 
-    this.subscription = topic.subscription(
+    const subscription = topic.subscription(
       this.subscriptionName,
       this.subscriberConfig,
     );
+    this.subscription = subscription;
+    const subscriptionOptions: GCPubSubSubscriptionOptions = {
+      ...this.subscriptionOptions,
+      ...(this.subscriptionFilter && { filter: this.subscriptionFilter }),
+      ...(this.enableMessageOrdering && { enableMessageOrdering: true }),
+    };
 
-    if (this.init) {
-      const subscriptionOptions: GCPubSubSubscriptionOptions = {
-        ...this.subscriptionOptions,
-        ...(this.subscriptionFilter && { filter: this.subscriptionFilter }),
-        ...(this.enableMessageOrdering && { enableMessageOrdering: true }),
-      };
-
-      await this.createIfNotExists(
-        Object.keys(subscriptionOptions).length
-          ? () =>
-              this.client!.createSubscription(
-                this.topicName,
-                this.subscriptionName,
-                subscriptionOptions,
-              )
-          : this.subscription.create.bind(this.subscription),
-      );
-    } else if (this.checkExistence) {
-      const [exists] = await this.subscription.exists();
-      if (!exists) {
-        const message = `PubSub server is not started: subscription ${this.subscriptionName} does not exist`;
-        this.logger.error(message);
-        throw new Error(message);
-      }
-    }
+    await this.ensureResource(
+      'subscription',
+      this.subscriptionName,
+      subscription,
+      () =>
+        createSubscription(
+          this.client,
+          subscription,
+          this.topicName,
+          this.subscriptionName,
+          subscriptionOptions,
+        ),
+      { init: this.init, checkExistence: this.checkExistence },
+    );
 
     this.pendingEventListeners.forEach(({ event, callback }) => {
       this.subscription.on(event, callback as any);
@@ -243,17 +246,17 @@ export class GCPubSubServer
     await this.waitForMessagesInFlight(deadline - Date.now());
 
     // Flushes the acks of the handled messages and nacks the rest
-    await closeSubscription(this.subscription);
+    await closeSubscription(this.subscription, this.logger);
 
     await Promise.all(
       Array.from(this.replyTopics.values()).map((replyTopic) =>
-        flushTopic(replyTopic),
+        flushTopic(replyTopic, this.logger),
       ),
     );
 
     this.replyTopics.clear();
 
-    await closePubSub(this.client);
+    await closePubSub(this.client, this.logger);
     this.pendingEventListeners = [];
   }
 
@@ -292,7 +295,7 @@ export class GCPubSubServer
 
     if (
       !attributes.pattern &&
-      isUndefined(packet?.pattern) &&
+      packet?.pattern === undefined &&
       this.resolvePattern
     ) {
       // Not sent by a Nest client: the message is routed by the pattern the
@@ -310,7 +313,7 @@ export class GCPubSubServer
         return;
       }
 
-      if (!isUndefined(externalPattern)) {
+      if (externalPattern !== undefined) {
         const pattern = this.getPatternAsString(externalPattern);
         return this.handleEvent(
           pattern,
@@ -332,7 +335,7 @@ export class GCPubSubServer
 
     const context = new GCPubSubContext([message, pattern]);
 
-    if (isUndefined(correlationId)) {
+    if (correlationId === undefined) {
       return this.handleEvent(pattern, packet, context);
     }
 
@@ -450,12 +453,29 @@ export class GCPubSubServer
   }
 
   public async createIfNotExists(create: () => Promise<any>) {
-    try {
-      await create();
-    } catch (error: any) {
-      if (error.code !== ALREADY_EXISTS) {
-        throw error;
-      }
+    return createIfNotExists(create);
+  }
+
+  /**
+   * Creates the topic or subscription, or checks that it exists, as the
+   * `init` and `checkExistence` options given ask
+   */
+  protected async ensureResource(
+    kind: 'topic' | 'subscription',
+    name: string,
+    resource: Pick<Topic | Subscription, 'exists'>,
+    create: () => Promise<unknown>,
+    mode: { init: boolean; checkExistence: boolean },
+  ): Promise<void> {
+    const exists = await ensureResource(
+      resource,
+      () => this.createIfNotExists(create),
+      mode,
+    );
+    if (!exists) {
+      const message = `PubSub server is not started: ${kind} ${name} does not exist`;
+      this.logger.error(message);
+      throw new Error(message);
     }
   }
 

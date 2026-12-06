@@ -1,5 +1,5 @@
 import { Message } from '@google-cloud/pubsub';
-import { BaseRpcContext } from '@nestjs/microservices/ctx-host/base-rpc.context';
+import { BaseRpcContext } from '@nestjs/microservices';
 
 type GCPubSubContextArgs<P> = [Message, P];
 

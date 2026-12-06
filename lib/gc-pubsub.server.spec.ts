@@ -615,6 +615,113 @@ describe('GCPubSubServer', () => {
     });
   });
 
+  describe('timeout', () => {
+    const request = { pattern: 'test', data: 'tests', id: '3' };
+    let handler: sinon.SinonStub;
+    let warn: sinon.SinonStub;
+
+    // A message Pub/Sub received `age` milliseconds ago
+    const createAgedMessage = (
+      body: any,
+      age: number,
+      attributes: Record<string, string>,
+    ) => {
+      const message = createMockMessage(body, attributes);
+      // @ts-expect-error publishTime is a PreciseDate; a plain Date is enough here
+      message.publishTime = new Date(Date.now() - age);
+      return message;
+    };
+
+    const start = async (options: GCPubSubOptions = {}) => {
+      server = getInstance(options);
+      warn = sinon.stub(server['logger'], 'warn');
+      handler = sinon.stub().resolves(1);
+      server.addHandler(request.pattern, handler, false);
+      server.addHandler('event', handler, true);
+      await server.listen(() => {});
+    };
+
+    it('should drop an expired request without running its handler or replying', async () => {
+      await start();
+      const message = createAgedMessage(request, 1000, {
+        replyTo: 'replyTo',
+        timeout: '500',
+      });
+      const ack = sinon.spy(message, 'ack');
+
+      await simulateMessageEvent(server, message);
+
+      expect(handler.called).to.be.false;
+      expect(topicMock.publishMessage.called).to.be.false;
+      expect(warn.calledOnce).to.be.true;
+      expect(ack.calledOnce).to.be.true;
+    });
+
+    it('should drop an expired event sent with attributes', async () => {
+      await start();
+      const message = createAgedMessage(1, 1000, {
+        pattern: 'event',
+        timeout: '500',
+      });
+
+      await server.handleMessage(message);
+
+      expect(handler.called).to.be.false;
+    });
+
+    it('should handle a request that has not expired', async () => {
+      await start();
+      const message = createAgedMessage(request, 100, {
+        replyTo: 'replyTo',
+        timeout: '500',
+      });
+
+      await server.handleMessage(message);
+
+      expect(handler.calledOnce).to.be.true;
+      expect(warn.called).to.be.false;
+    });
+
+    for (const timeout of ['', '0', '-1', 'abc']) {
+      it(`should ignore a timeout attribute of ${JSON.stringify(timeout)}`, async () => {
+        await start();
+        const message = createAgedMessage(request, 1000, {
+          replyTo: 'replyTo',
+          timeout,
+        });
+
+        await server.handleMessage(message);
+
+        expect(handler.calledOnce).to.be.true;
+      });
+    }
+
+    it('should ack an expired message when noAck is false', async () => {
+      await start({ noAck: false });
+      const message = createAgedMessage(request, 1000, {
+        replyTo: 'replyTo',
+        timeout: '500',
+      });
+      const ack = sinon.spy(message, 'ack');
+
+      await simulateMessageEvent(server, message);
+
+      expect(handler.called).to.be.false;
+      expect(ack.calledOnce).to.be.true;
+    });
+
+    it('should drop an expired message before getPattern routes it', async () => {
+      const getPattern = sinon.stub().returns('event');
+      await start({ getPattern });
+      const message = createAgedMessage({ any: 1 }, 1000, { timeout: '500' });
+
+      await server.handleMessage(message);
+
+      expect(getPattern.called).to.be.false;
+      expect(handler.called).to.be.false;
+    });
+  });
+
   describe('getPattern', () => {
     let getPattern: sinon.SinonStub;
     let handler: sinon.SinonStub;

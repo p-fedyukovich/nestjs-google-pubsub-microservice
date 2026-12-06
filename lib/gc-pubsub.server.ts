@@ -35,6 +35,7 @@ import {
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
   GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE,
   GC_PUBSUB_REPLY_STREAM_ATTRIBUTE,
+  GC_PUBSUB_TIMEOUT_ATTRIBUTE,
 } from './gc-pubsub.constants';
 import { GCPubSubContext } from './gc-pubsub.context';
 import { closePubSub, closeSubscription, flushTopic } from './gc-pubsub.utils';
@@ -252,6 +253,20 @@ export class GCPubSubServer
 
   public async handleMessage(message: Message) {
     const { data, attributes } = message;
+
+    const timeout = this.getExpiredTimeout(message);
+    if (timeout) {
+      // Its sender has stopped waiting for it, or no longer wants it handled.
+      // Acked even without noAck: no handler runs to ack it, and a
+      // redelivery would be dropped again
+      this.logger.warn(
+        `Dropped message '${message.id}': its timeout of ${timeout} ms ran out before it was received`,
+      );
+      if (!this.noAck) {
+        message.ack();
+      }
+      return;
+    }
     let rawMessage;
     let isJson = true;
     try {
@@ -376,6 +391,21 @@ export class GCPubSubServer
       // no longer waits for.
       this.logger.error(err);
     }
+  }
+
+  /**
+   * Gives the timeout of a message that has expired: more than its `timeout`
+   * attribute of milliseconds have passed since Pub/Sub received it. A
+   * message without a valid one never expires.
+   */
+  protected getExpiredTimeout(message: Message): number | undefined {
+    const timeout = Number(message.attributes?.[GC_PUBSUB_TIMEOUT_ATTRIBUTE]);
+    if (!(timeout > 0) || !message.publishTime) {
+      return undefined;
+    }
+    return Date.now() - message.publishTime.getTime() >= timeout
+      ? timeout
+      : undefined;
   }
 
   /**

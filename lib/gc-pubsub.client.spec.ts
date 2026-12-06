@@ -1,5 +1,5 @@
 import * as sinon from 'sinon';
-import { lastValueFrom } from 'rxjs';
+import { lastValueFrom, TimeoutError } from 'rxjs';
 import { ALREADY_EXISTS } from './gc-pubsub.constants';
 import { GCPubSubClient } from './gc-pubsub.client';
 import { GCPubSubOptions } from './gc-pubsub.interface';
@@ -1006,7 +1006,7 @@ describe('GCPubSubClient', () => {
           });
         });
 
-        for (const key of ['pattern', 'id', 'replyTo']) {
+        for (const key of ['pattern', 'id', 'replyTo', 'timeout']) {
           it(`should reject an event whose record sets the reserved "${key}" attribute`, async () => {
             const data = new GCPubSubRecord(1, { attributes: { [key]: 'x' } });
 
@@ -1056,6 +1056,167 @@ describe('GCPubSubClient', () => {
       await client['dispatchEvent']({ pattern: 'event', data: record });
 
       expect(serialize.getCall(0).args[0].data).to.eql({ value: 1 });
+    });
+  });
+
+  describe('timeout', () => {
+    // Subscribes to a request the way ClientProxy#send() does
+    const request = (data: unknown) => {
+      const result = {
+        values: [] as unknown[],
+        error: undefined as unknown,
+        completed: false,
+      };
+      const callback = client['createObserver']({
+        next: (value: unknown) => result.values.push(value),
+        error: (err: unknown) => (result.error = err),
+        complete: () => (result.completed = true),
+      } as any);
+      const teardown = client['publish']({ pattern: 'p', data }, callback);
+      return { result, teardown };
+    };
+    const published = () => topicMock.publishMessage.getCall(0).args[0];
+
+    for (const useAttributes of [false, true]) {
+      describe(`useAttributes=${useAttributes}`, () => {
+        beforeEach(() => {
+          client = getInstance({
+            replyTopic: 'replyTopic',
+            replySubscription: 'replySubscription',
+            useAttributes,
+            requestTimeout: 5000,
+          });
+          (client as any).topic = topicMock;
+        });
+
+        it('should send requestTimeout in the timeout attribute of a request', () => {
+          request(1);
+
+          expect(published().attributes.timeout).to.eq('5000');
+          expect(published().attributes.replyTo).to.eq('replyTopic');
+        });
+
+        it('should send the record timeout instead of requestTimeout', () => {
+          request(new GCPubSubRecord(1, { timeout: 200 }));
+
+          expect(published().attributes.timeout).to.eq('200');
+        });
+
+        it('should send the record timeout of an event', async () => {
+          await client['dispatchEvent']({
+            pattern: 'event',
+            data: new GCPubSubRecord(1, { timeout: 200 }),
+          });
+
+          expect(published().attributes.timeout).to.eq('200');
+        });
+
+        it('should not apply requestTimeout to an event', async () => {
+          await client['dispatchEvent']({ pattern: 'event', data: 1 });
+
+          expect(published().attributes).to.not.have.property('timeout');
+        });
+      });
+    }
+
+    it('should not send a timeout attribute when none is set', () => {
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubscription',
+      });
+      (client as any).topic = topicMock;
+
+      request(1);
+
+      expect(published().attributes).to.not.have.property('timeout');
+    });
+
+    it('should round a timeout up to whole milliseconds', () => {
+      client = getInstance({ requestTimeout: 1.2 });
+      (client as any).topic = topicMock;
+
+      request(1);
+
+      expect(published().attributes.timeout).to.eq('2');
+    });
+
+    for (const requestTimeout of [0, -1, NaN, Infinity, '100' as any]) {
+      it(`should reject a requestTimeout of ${String(requestTimeout)}`, () => {
+        expect(() => new GCPubSubClient({ requestTimeout })).to.throw(
+          'requestTimeout must be a positive number of milliseconds',
+        );
+      });
+    }
+
+    it('should fail a request whose record timeout is invalid, without publishing it', () => {
+      client = getInstance({});
+      (client as any).topic = topicMock;
+
+      const { result } = request(new GCPubSubRecord(1, { timeout: -5 }));
+
+      expect((result.error as Error).message).to.include(
+        'GCPubSubRecord timeout must be a positive number',
+      );
+      expect(topicMock.publishMessage.called).to.be.false;
+      expect(client['routingMap'].size).to.eq(0);
+    });
+
+    describe('when the reply does not come in time', () => {
+      let clock: sinon.SinonFakeTimers;
+
+      beforeEach(() => {
+        clock = sandbox.useFakeTimers();
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+          requestTimeout: 1000,
+        });
+        (client as any).topic = topicMock;
+      });
+
+      it('should fail the request with a TimeoutError and forget it', () => {
+        const { result, teardown } = request(1);
+
+        clock.tick(999);
+        expect(result.error).to.be.undefined;
+
+        clock.tick(1);
+        expect(result.error).to.be.instanceOf(TimeoutError);
+
+        // As the observable does on error
+        teardown();
+        expect(client['routingMap'].size).to.eq(0);
+      });
+
+      it('should not fail a request answered in time', async () => {
+        sandbox
+          .stub(client, 'assignPacketId' as any)
+          .callsFake((packet) => Object.assign(packet, { id: 'req-1' }));
+        const { result, teardown } = request(1);
+
+        await client.handleResponse({
+          data: Buffer.from(
+            JSON.stringify({ id: 'req-1', response: 3, isDisposed: true }),
+          ),
+          attributes: { id: 'req-1' },
+        });
+        // As the observable does on complete
+        teardown();
+        clock.tick(1000);
+
+        expect(result.values).to.eql([3]);
+        expect(result.completed).to.be.true;
+        expect(result.error).to.be.undefined;
+      });
+
+      it('should not fail a request unsubscribed from', () => {
+        const { result, teardown } = request(1);
+
+        teardown();
+        clock.tick(1000);
+
+        expect(result.error).to.be.undefined;
+      });
     });
   });
 

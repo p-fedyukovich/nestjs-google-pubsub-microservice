@@ -8,6 +8,7 @@ import {
   SubscriberOptions,
 } from '@google-cloud/pubsub';
 import { Logger } from '@nestjs/common';
+import { TimeoutError } from 'rxjs';
 import {
   ClientProxy,
   IncomingResponse,
@@ -27,6 +28,7 @@ import {
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
   GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE,
   GC_PUBSUB_REPLY_STREAM_ATTRIBUTE,
+  GC_PUBSUB_TIMEOUT_ATTRIBUTE,
 } from './gc-pubsub.constants';
 import {
   GCPubSubOptions,
@@ -36,6 +38,7 @@ import {
   closePubSub,
   closeSubscription,
   flushTopic,
+  normalizeTimeout,
   unwrapRecord,
 } from './gc-pubsub.utils';
 import { GCPubSubEvents } from './gc-pubsub.events';
@@ -63,6 +66,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected readonly topicCheckExistence: boolean;
   protected readonly replySubscriptionFilter: string | undefined;
   protected readonly replySubscriptionOptions: GCPubSubSubscriptionOptions;
+  protected readonly requestTimeout: number | undefined;
   /**
    * For each pending request, and each stream of replies to it (one per
    * server that answers it): the position of the next reply to emit, and the
@@ -109,6 +113,10 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
 
     this.replySubscriptionFilter = this.options.replySubscriptionFilter;
     this.replySubscriptionOptions = this.options.replySubscriptionOptions ?? {};
+    this.requestTimeout = normalizeTimeout(
+      this.options.requestTimeout,
+      'requestTimeout',
+    );
 
     this.initializeSerializer(options);
     this.initializeDeserializer(options);
@@ -259,7 +267,9 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       return;
     }
 
-    const { data, attributes, orderingKey } = unwrapRecord(packet.data);
+    const { data, attributes, orderingKey, timeout } = unwrapRecord(
+      packet.data,
+    );
 
     const serializedPacket = this.serializer.serialize({
       ...packet,
@@ -272,6 +282,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         data: this.encodeData(serializedPacket.data),
         attributes: {
           ...attributes,
+          ...this.getTimeoutAttribute(timeout),
           pattern: serializedPacket.pattern,
         },
         ...(orderingKey && { orderingKey }),
@@ -279,7 +290,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     } else {
       await this.topic.publishMessage({
         data: this.encodeData(serializedPacket),
-        attributes,
+        attributes: { ...attributes, ...this.getTimeoutAttribute(timeout) },
         ...(orderingKey && { orderingKey }),
       });
     }
@@ -290,9 +301,13 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     callback: (packet: WritePacket) => void,
   ) {
     try {
-      const { data, attributes, orderingKey } = unwrapRecord(
-        partialPacket.data,
-      );
+      const {
+        data,
+        attributes,
+        orderingKey,
+        timeout: recordTimeout,
+      } = unwrapRecord(partialPacket.data);
+      const timeout = recordTimeout ?? this.requestTimeout;
       const packet = this.assignPacketId({ ...partialPacket, data });
 
       const serializedPacket = this.serializer.serialize(packet);
@@ -305,6 +320,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
               data: this.encodeData(serializedPacket.data),
               attributes: {
                 ...attributes,
+                ...this.getTimeoutAttribute(timeout),
                 replyTo: this.replyTopicName,
                 // Attributes must be strings, as in dispatchEvent
                 pattern: this.normalizePattern(serializedPacket.pattern),
@@ -317,7 +333,11 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
           this.topic
             .publishMessage({
               data: this.encodeData(serializedPacket),
-              attributes: { ...attributes, replyTo: this.replyTopicName },
+              attributes: {
+                ...attributes,
+                ...this.getTimeoutAttribute(timeout),
+                replyTo: this.replyTopicName,
+              },
               ...(orderingKey && { orderingKey }),
             })
             .catch((err) => callback({ err }));
@@ -326,13 +346,27 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         callback({ err: new Error('Topic is not created') });
       }
 
+      // Started once nothing above can throw, as the teardown that clears it
+      // is not returned then. It starts before Pub/Sub receives the request,
+      // so the client stops waiting no later than servers start dropping it.
+      const timer =
+        timeout &&
+        setTimeout(() => callback({ err: new TimeoutError() }), timeout);
+
       return () => {
+        clearTimeout(timer);
         this.routingMap.delete(packet.id);
         this.replySequences.delete(packet.id);
       };
     } catch (err) {
       callback({ err });
     }
+  }
+
+  protected getTimeoutAttribute(
+    timeout: number | undefined,
+  ): Record<string, string> {
+    return timeout ? { [GC_PUBSUB_TIMEOUT_ATTRIBUTE]: String(timeout) } : {};
   }
 
   /**

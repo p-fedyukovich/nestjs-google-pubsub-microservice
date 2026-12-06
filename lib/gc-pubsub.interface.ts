@@ -41,6 +41,13 @@ export interface GCPubSubOptions {
   deserializer?: Deserializer;
   gracePeriod?: number;
   /**
+   * Milliseconds a request sent with `send()` stays valid for. The client
+   * fails the request with a `TimeoutError` once it has waited that long for
+   * the reply, and a server that receives it later drops it without running
+   * its handler. A `GCPubSubRecord` timeout overrides it.
+   */
+  requestTimeout?: number;
+  /**
    * Gives the pattern of a message that carries none, such as one published
    * by Cloud Storage, Eventarc or another non-Nest publisher. Return
    * `undefined` to leave the message unrouted.

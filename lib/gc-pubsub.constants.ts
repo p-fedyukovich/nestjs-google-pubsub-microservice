@@ -19,3 +19,8 @@ export const GC_PUBSUB_REPLY_STREAM_ATTRIBUTE = 'stream';
  * so that the client can emit the replies in order
  */
 export const GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE = 'seq';
+/**
+ * Message attribute holding the time in milliseconds, counted from when
+ * Pub/Sub received the message, after which the server no longer handles it
+ */
+export const GC_PUBSUB_TIMEOUT_ATTRIBUTE = 'timeout';

@@ -1,4 +1,5 @@
 import { PubSub, Subscription, Topic } from '@google-cloud/pubsub';
+import { GC_PUBSUB_TIMEOUT_ATTRIBUTE } from './gc-pubsub.constants';
 import { GCPubSubRecord } from './gc-pubsub.record';
 
 export async function closeSubscription(
@@ -33,14 +34,20 @@ export async function flushTopic(topic: Topic | null): Promise<void> {
   });
 }
 
-// The server reads these attributes to route a message and to reply to it,
-// so a record can't set them
-const RESERVED_ATTRIBUTES = ['pattern', 'id', 'replyTo'];
+// The server reads these attributes to route a message, to reply to it and to
+// drop it once it has expired, so a record can't set them
+const RESERVED_ATTRIBUTES = [
+  'pattern',
+  'id',
+  'replyTo',
+  GC_PUBSUB_TIMEOUT_ATTRIBUTE,
+];
 
 export interface UnwrappedRecord {
   data: any;
   attributes: Record<string, string>;
   orderingKey?: string;
+  timeout?: number;
 }
 
 /**
@@ -66,5 +73,25 @@ export function unwrapRecord(data: any): UnwrappedRecord {
     data: data.data,
     attributes,
     orderingKey: data.options?.orderingKey,
+    timeout: normalizeTimeout(data.options?.timeout, 'GCPubSubRecord timeout'),
   };
+}
+
+/**
+ * Checks a timeout given in the options and rounds it up to whole
+ * milliseconds, as it is sent in a message attribute.
+ */
+export function normalizeTimeout(
+  timeout: number | undefined,
+  name: string,
+): number | undefined {
+  if (timeout === undefined || timeout === null) {
+    return undefined;
+  }
+  if (typeof timeout !== 'number' || !(timeout > 0) || timeout === Infinity) {
+    throw new Error(
+      `${name} must be a positive number of milliseconds, got ${String(timeout)}`,
+    );
+  }
+  return Math.ceil(timeout);
 }

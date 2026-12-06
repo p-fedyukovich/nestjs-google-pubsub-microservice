@@ -1,3 +1,9 @@
+## [12.6.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.5.1...v12.6.0) (2026-12-06)
+
+### Features
+
+* export separate server and client option types ([#84](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/84)) ([bc0a583](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/bc0a58392d0c53cc70f8b0546778e6dd78b66b72))
+
 ## [12.5.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.5.0...v12.5.1) (2026-12-06)
 
 ### Bug Fixes

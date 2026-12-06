@@ -4,6 +4,7 @@
   "description": "NestJS Google Cloud Pub/Sub Microservice Transport",
   "author": "Pavel Fediukovich",
   "license": "MIT",
+  "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -21,6 +22,7 @@
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "check:package": "attw --pack . && publint --strict",
     "format": "prettier --write \"**/*.ts\"",
     "format:check": "prettier --check \"**/*.ts\"",
     "lint": "eslint 'lib/**/*.ts' --fix",
@@ -33,6 +35,7 @@
     "prepare": "husky"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-angular": "^21.3.0",
     "@google-cloud/pubsub": "^6.4.1",
@@ -53,6 +56,7 @@
     "husky": "^9.1.7",
     "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
+    "publint": "^0.3.25",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "sinon": "^22.1.0",

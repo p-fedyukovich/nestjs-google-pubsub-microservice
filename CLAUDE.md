@@ -11,7 +11,7 @@ Tests run on Vitest, because NestJS 12 packages are ESM-only and Jest can load t
 ## Commands
 
 ```bash
-npm run build          # tsc -p tsconfig.build.json → dist/ (excludes *.spec.ts; only dist/ is published via "files")
+npm run build          # tsc -p tsconfig.build.json → dist/ (excludes *.spec.ts; only dist/ is published via "files", so the source maps embed the sources: inlineSources)
 npm run lint           # eslint --fix over lib/**/*.ts (flat config in eslint.config.mjs)
 npm run format         # prettier over all .ts
 npm run lint:check     # the same without fixing; CI runs these two checks

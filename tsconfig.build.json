@@ -7,6 +7,9 @@
   "compilerOptions": {
     "types": [
       "node"
-    ]
+    ],
+    // The package ships dist/ only, so the source maps carry the TypeScript
+    // sources they point at, for debuggers and stack traces of consumers
+    "inlineSources": true
   }
 }

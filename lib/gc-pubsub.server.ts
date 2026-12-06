@@ -17,7 +17,10 @@ import {
 import { Logger } from '@nestjs/common';
 import { isUndefined } from '@nestjs/common/utils/shared.utils';
 
-import { GCPubSubOptions } from './gc-pubsub.interface';
+import {
+  GCPubSubOptions,
+  GCPubSubSubscriptionOptions,
+} from './gc-pubsub.interface';
 import {
   ALREADY_EXISTS,
   GC_PUBSUB_DEFAULT_CLIENT_CONFIG,
@@ -52,6 +55,7 @@ export class GCPubSubServer
   protected readonly scopedEnvKey: string | null;
   protected readonly subscriptionFilter: string | undefined;
   protected readonly enableMessageOrdering: boolean;
+  protected readonly subscriptionOptions: GCPubSubSubscriptionOptions;
   protected pendingEventListeners: Array<{
     event: keyof GCPubSubEvents;
     callback: GCPubSubEvents[keyof GCPubSubEvents];
@@ -91,6 +95,7 @@ export class GCPubSubServer
 
     this.subscriptionFilter = this.options.subscriptionFilter;
     this.enableMessageOrdering = this.options.enableMessageOrdering ?? false;
+    this.subscriptionOptions = this.options.subscriptionOptions ?? {};
 
     this.replyTopics = new Map();
 
@@ -120,7 +125,8 @@ export class GCPubSubServer
     );
 
     if (this.init) {
-      const subscriptionOptions = {
+      const subscriptionOptions: GCPubSubSubscriptionOptions = {
+        ...this.subscriptionOptions,
         ...(this.subscriptionFilter && { filter: this.subscriptionFilter }),
         ...(this.enableMessageOrdering && { enableMessageOrdering: true }),
       };

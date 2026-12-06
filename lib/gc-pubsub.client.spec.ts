@@ -327,6 +327,65 @@ describe('GCPubSubClient', () => {
       });
     });
 
+    describe('when replySubscriptionOptions are provided', () => {
+      const replySubscriptionOptions = {
+        ackDeadlineSeconds: 30,
+        retryPolicy: {
+          minimumBackoff: { seconds: 10 },
+          maximumBackoff: { seconds: 600 },
+        },
+      };
+
+      beforeEach(async () => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+          replySubscriptionOptions,
+        });
+
+        try {
+          client['client'] = null;
+          await client.connect();
+        } catch {}
+      });
+
+      it('should call "pubsub.createSubscription" with the options', () => {
+        expect(pubsub.createSubscription.called).to.be.true;
+        const args = pubsub.createSubscription.getCall(0).args;
+        expect(args[2]).to.eql(replySubscriptionOptions);
+      });
+
+      it('should not call "subscription.create"', () => {
+        expect(subscriptionMock.create.called).to.be.false;
+      });
+    });
+
+    describe('when replySubscriptionOptions are provided with replySubscriptionFilter', () => {
+      const filter = 'attributes.type = "reply"';
+
+      beforeEach(async () => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+          replySubscriptionOptions: {
+            ackDeadlineSeconds: 30,
+            filter: 'attributes.type = "other"',
+          },
+          replySubscriptionFilter: filter,
+        });
+
+        try {
+          client['client'] = null;
+          await client.connect();
+        } catch {}
+      });
+
+      it('should merge them, with replySubscriptionFilter taking precedence', () => {
+        const args = pubsub.createSubscription.getCall(0).args;
+        expect(args[2]).to.eql({ ackDeadlineSeconds: 30, filter });
+      });
+    });
+
     describe('when replySubscriptionFilter is not provided', () => {
       beforeEach(async () => {
         client = getInstance({

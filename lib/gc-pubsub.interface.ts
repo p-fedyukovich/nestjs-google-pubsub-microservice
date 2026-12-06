@@ -1,9 +1,20 @@
 import {
   ClientConfig,
+  CreateSubscriptionOptions,
   PublishOptions,
   SubscriberOptions,
 } from '@google-cloud/pubsub';
 import { Deserializer, Serializer } from '@nestjs/microservices';
+
+/**
+ * Settings a subscription is created with, such as a dead-letter policy, a
+ * retry policy or the ack deadline. The topic and the name come from the
+ * transport options, and flow control from `subscriber`.
+ */
+export type GCPubSubSubscriptionOptions = Omit<
+  CreateSubscriptionOptions,
+  'name' | 'topic' | 'flowControl'
+>;
 
 export interface GCPubSubOptions {
   client?: ClientConfig;
@@ -13,6 +24,8 @@ export interface GCPubSubOptions {
   replySubscription?: string;
   subscriptionFilter?: string;
   replySubscriptionFilter?: string;
+  subscriptionOptions?: GCPubSubSubscriptionOptions;
+  replySubscriptionOptions?: GCPubSubSubscriptionOptions;
   enableMessageOrdering?: boolean;
   noAck?: boolean;
   init?: boolean;

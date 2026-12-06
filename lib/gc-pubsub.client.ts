@@ -26,7 +26,10 @@ import {
   GC_PUBSUB_DEFAULT_USE_ATTRIBUTES,
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
 } from './gc-pubsub.constants';
-import { GCPubSubOptions } from './gc-pubsub.interface';
+import {
+  GCPubSubOptions,
+  GCPubSubSubscriptionOptions,
+} from './gc-pubsub.interface';
 import {
   closePubSub,
   closeSubscription,
@@ -55,6 +58,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected readonly scopedEnvKey: string | null;
   protected readonly checkExistence: boolean;
   protected readonly replySubscriptionFilter: string | undefined;
+  protected readonly replySubscriptionOptions: GCPubSubSubscriptionOptions;
 
   constructor(protected readonly options: GCPubSubOptions) {
     super();
@@ -88,6 +92,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       this.options.checkExistence ?? GC_PUBSUB_DEFAULT_CHECK_EXISTENCE;
 
     this.replySubscriptionFilter = this.options.replySubscriptionFilter;
+    this.replySubscriptionOptions = this.options.replySubscriptionOptions ?? {};
 
     this.initializeSerializer(options);
     this.initializeDeserializer(options);
@@ -168,13 +173,20 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       );
 
       if (this.init) {
+        const subscriptionOptions: GCPubSubSubscriptionOptions = {
+          ...this.replySubscriptionOptions,
+          ...(this.replySubscriptionFilter && {
+            filter: this.replySubscriptionFilter,
+          }),
+        };
+
         await this.createIfNotExists(
-          this.replySubscriptionFilter
+          Object.keys(subscriptionOptions).length
             ? () =>
                 this.client!.createSubscription(
                   this.replyTopicName!,
                   this.replySubscriptionName!,
-                  { filter: this.replySubscriptionFilter },
+                  subscriptionOptions,
                 )
             : this.replySubscription.create.bind(this.replySubscription),
         );

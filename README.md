@@ -91,6 +91,22 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
     <td>Only applicable for server. If <code>true</code>, the subscription is created with <a href="https://cloud.google.com/pubsub/docs/ordering" rel="nofollow" target="_blank">message ordering</a> enabled. It has no effect on a subscription that already exists (see <a href="#attributes-and-ordering-keys">Attributes and ordering keys</a>)</td>
   </tr>
   <tr>
+    <td><code>subscriptionFilter</code></td>
+    <td>Only applicable for server. The subscription is created with this <a href="https://cloud.google.com/pubsub/docs/subscription-message-filter" rel="nofollow" target="_blank">filter</a>. It has no effect on a subscription that already exists</td>
+  </tr>
+  <tr>
+    <td><code>replySubscriptionFilter</code></td>
+    <td>Only applicable for client. The same as <code>subscriptionFilter</code>, for the reply subscription</td>
+  </tr>
+  <tr>
+    <td><code>subscriptionOptions</code></td>
+    <td>Only applicable for server. Settings the subscription is created with, such as a dead-letter policy, a retry policy or the ack deadline (see <a href="#subscription-options">Subscription options</a>). It has no effect on a subscription that already exists</td>
+  </tr>
+  <tr>
+    <td><code>replySubscriptionOptions</code></td>
+    <td>Only applicable for client. The same as <code>subscriptionOptions</code>, for the reply subscription</td>
+  </tr>
+  <tr>
     <td><code>client</code></td>
     <td>Additional client options (read more <a href="https://googleapis.dev/nodejs/pubsub/latest/global.html#ClientConfig" rel="nofollow" target="_blank">here</a>)</td>
   </tr>
@@ -146,6 +162,30 @@ The handler receives only the data. The attributes and the ordering key are on t
 Pub/Sub delivers messages with the same ordering key in the order they were published only if the subscription has message ordering enabled. Set `enableMessageOrdering: true` on the server to create its subscription that way. Message ordering can't be turned on for a subscription that already exists. Messages are still handed to their handlers as soon as they arrive, so async handlers for the same key can run at the same time. To handle one message at a time, limit the subscriber with `subscriber: { flowControl: { maxMessages: 1 } }`.
 
 If a message with an ordering key fails to publish, Pub/Sub rejects every later message with that key until you call `client.resumePublishing(orderingKey)`.
+
+#### Subscription options
+
+`subscriptionOptions` (server) and `replySubscriptionOptions` (client) take the settings a subscription is created with ([`CreateSubscriptionOptions`](https://googleapis.dev/nodejs/pubsub/latest/global.html#CreateSubscriptionOptions) without `name`, `topic` and `flowControl`, which come from the other options), for example a [dead-letter policy](https://cloud.google.com/pubsub/docs/handling-failures) or a retry policy:
+
+```typescript
+const server = new GCPubSubServer({
+  topic: 'orders',
+  subscription: 'orders-service',
+  subscriptionOptions: {
+    ackDeadlineSeconds: 30,
+    retryPolicy: {
+      minimumBackoff: { seconds: 10 },
+      maximumBackoff: { seconds: 600 },
+    },
+    deadLetterPolicy: {
+      deadLetterTopic: 'projects/my-project/topics/orders-dead-letter',
+      maxDeliveryAttempts: 5,
+    },
+  },
+});
+```
+
+They are applied only when the transport creates the subscription (`init: true`, the default). A subscription that already exists keeps its settings. `subscriptionFilter`, `replySubscriptionFilter` and `enableMessageOrdering` take precedence over the same fields in these options. `scopedEnvKey` is not added to the topic names inside them, such as `deadLetterTopic`, which must be full resource names. The dead-letter topic is not created, and the Pub/Sub service account needs permission to publish to it and to subscribe to the subscription.
 
 #### Context
 

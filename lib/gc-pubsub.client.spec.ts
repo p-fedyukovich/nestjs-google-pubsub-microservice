@@ -1453,6 +1453,55 @@ describe('GCPubSubClient', () => {
     });
   });
 
+  describe('on', () => {
+    const attached = (listener: () => void) =>
+      subscriptionMock.on
+        .getCalls()
+        .filter(
+          (call: sinon.SinonSpyCall) =>
+            call.args[0] === 'error' && call.args[1] === listener,
+        ).length as number;
+
+    beforeEach(() => {
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubscription',
+      });
+    });
+
+    it('should attach a listener added before connect() to the reply subscription', async () => {
+      const listener = () => {};
+      client.on('error', listener);
+      expect(attached(listener)).to.eq(0);
+
+      await client.connect();
+
+      expect(attached(listener)).to.eq(1);
+    });
+
+    it('should attach a listener added once connected right away, and again after reconnecting', async () => {
+      const listener = () => {};
+      await client.connect();
+      client.on('error', listener);
+      expect(attached(listener)).to.eq(1);
+
+      await client.close();
+      await client.connect();
+
+      expect(attached(listener)).to.eq(2);
+    });
+
+    it('should accept listeners without a reply subscription', async () => {
+      client = getInstance({});
+      const listener = () => {};
+
+      client.on('error', listener);
+      await client.connect();
+
+      expect(attached(listener)).to.eq(0);
+    });
+  });
+
   function body(message: { data: Buffer }) {
     return JSON.parse(message.data.toString());
   }

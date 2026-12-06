@@ -76,7 +76,11 @@ export class GCPubSubServer
   protected readonly enableMessageOrdering: boolean;
   protected readonly subscriptionOptions: GCPubSubSubscriptionOptions;
   protected readonly resolvePattern: GCPubSubServerOptions['getPattern'];
-  protected pendingEventListeners: Array<{
+  /**
+   * Every listener added with on(). Each subscription the server listens to
+   * gets all of them, so they outlive close() and a later listen().
+   */
+  protected readonly eventListeners: Array<{
     event: keyof GCPubSubEvents;
     callback: GCPubSubEvents[keyof GCPubSubEvents];
   }> = [];
@@ -148,7 +152,7 @@ export class GCPubSubServer
       subscription = await this.provision(client);
     } catch (error) {
       // A listen() that fails leaves no open client behind, and a later one
-      // starts afresh. Listeners queued with on() stay queued for it.
+      // starts afresh
       await closePubSub(client, this.logger);
       this.client = null;
       this.subscription = null;
@@ -156,10 +160,12 @@ export class GCPubSubServer
       throw error;
     }
 
-    this.pendingEventListeners.forEach(({ event, callback }) => {
+    // Set only now, so that on() called while provisioning doesn't attach
+    // its listener here as well as below
+    this.subscription = subscription;
+    this.eventListeners.forEach(({ event, callback }) => {
       subscription.on(event, callback as any);
     });
-    this.pendingEventListeners = [];
 
     subscription
       .on('message', (message: Message) => {
@@ -210,7 +216,6 @@ export class GCPubSubServer
       this.subscriptionName,
       this.subscriberConfig,
     );
-    this.subscription = subscription;
     const subscriptionOptions: GCPubSubSubscriptionOptions = {
       ...this.subscriptionOptions,
       ...(this.subscriptionFilter && { filter: this.subscriptionFilter }),
@@ -302,7 +307,6 @@ export class GCPubSubServer
     // closed instances; listen() creates new ones
     this.client = null;
     this.subscription = null;
-    this.pendingEventListeners = [];
     this._status$.next(GCPubSubStatus.DISCONNECTED);
   }
 
@@ -538,11 +542,8 @@ export class GCPubSubServer
     EventKey extends keyof GCPubSubEvents = keyof GCPubSubEvents,
     EventCallback extends GCPubSubEvents[EventKey] = GCPubSubEvents[EventKey],
   >(event: EventKey, callback: EventCallback) {
-    if (this.subscription) {
-      this.subscription.on(event, callback as any);
-    } else {
-      this.pendingEventListeners.push({ event, callback });
-    }
+    this.eventListeners.push({ event, callback });
+    this.subscription?.on(event, callback as any);
   }
 
   public unwrap<T>(): T {

@@ -83,6 +83,14 @@ export class GCPubSubClient extends ClientProxy<
    * server that answers it): the position of the next reply to emit, and the
    * later replies received before it
    */
+  /**
+   * Every listener added with on(). Each reply subscription the client
+   * creates gets all of them.
+   */
+  protected readonly eventListeners: Array<{
+    event: keyof GCPubSubEvents;
+    callback: GCPubSubEvents[keyof GCPubSubEvents];
+  }> = [];
   protected readonly replySequences = new Map<
     string,
     Map<string, { next: number; received: Map<number, WritePacket> }>
@@ -213,7 +221,6 @@ export class GCPubSubClient extends ClientProxy<
         replySubscriptionName,
         this.subscriberConfig,
       );
-      this.replySubscription = replySubscription;
       const subscriptionOptions: GCPubSubSubscriptionOptions = {
         ...this.replySubscriptionOptions,
         ...(this.replySubscriptionFilter && {
@@ -235,6 +242,13 @@ export class GCPubSubClient extends ClientProxy<
           ),
         mode,
       );
+
+      // Set only now, so that on() called while connecting doesn't attach
+      // its listener here as well as below
+      this.replySubscription = replySubscription;
+      this.eventListeners.forEach(({ event, callback }) => {
+        replySubscription.on(event, callback as any);
+      });
 
       replySubscription
         .on('message', async (message: Message) => {
@@ -542,6 +556,19 @@ export class GCPubSubClient extends ClientProxy<
       this.logger.error(message);
       throw new Error(message);
     }
+  }
+
+  /**
+   * Adds a listener for the error and close events of the reply
+   * subscription. A client without one never emits them. Listeners are kept
+   * across close() and connect().
+   */
+  public on<
+    EventKey extends keyof GCPubSubEvents = keyof GCPubSubEvents,
+    EventCallback extends GCPubSubEvents[EventKey] = GCPubSubEvents[EventKey],
+  >(event: EventKey, callback: EventCallback) {
+    this.eventListeners.push({ event, callback });
+    this.replySubscription?.on(event, callback as any);
   }
 
   public unwrap<T>(): T {

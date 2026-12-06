@@ -1223,6 +1223,58 @@ describe('GCPubSubServer', () => {
     });
   });
 
+  describe('on', () => {
+    const attached = (listener: () => void) =>
+      subscriptionMock.on
+        .getCalls()
+        .filter(
+          (call: sinon.SinonSpyCall) =>
+            call.args[0] === 'error' && call.args[1] === listener,
+        ).length as number;
+
+    beforeEach(() => {
+      server = getInstance({});
+    });
+
+    it('should attach a listener added before listen() once it listens', async () => {
+      const listener = () => {};
+      server.on('error', listener);
+      expect(attached(listener)).to.eq(0);
+
+      await server.listen(() => {});
+
+      expect(attached(listener)).to.eq(1);
+    });
+
+    it('should attach a listener added before close() to the next subscription too', async () => {
+      const listener = () => {};
+      await server.listen(() => {});
+      server.on('error', listener);
+      expect(attached(listener)).to.eq(1);
+
+      await server.close();
+      await server.listen(() => {});
+
+      expect(attached(listener)).to.eq(2);
+    });
+
+    it('should attach a listener added while listen() sets up the subscription once', async () => {
+      let resolveCreate!: () => void;
+      subscriptionMock.create.returns(
+        new Promise<void>((resolve) => (resolveCreate = resolve)),
+      );
+      const listener = () => {};
+
+      const listening = server.listen(() => {});
+      await new Promise((resolve) => setImmediate(resolve));
+      server.on('error', listener);
+      resolveCreate();
+      await listening;
+
+      expect(attached(listener)).to.eq(1);
+    });
+  });
+
   function getInstance(options: GCPubSubOptions): GCPubSubServer {
     const server = new GCPubSubServer(options);
 

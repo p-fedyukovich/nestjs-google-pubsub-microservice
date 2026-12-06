@@ -187,6 +187,75 @@ describe('GCPubSubServer', () => {
       });
     });
 
+    describe('when subscriptionOptions are provided', () => {
+      const subscriptionOptions = {
+        ackDeadlineSeconds: 30,
+        deadLetterPolicy: {
+          deadLetterTopic: 'projects/project/topics/dead_letter',
+          maxDeliveryAttempts: 5,
+        },
+        retryPolicy: {
+          minimumBackoff: { seconds: 10 },
+          maximumBackoff: { seconds: 600 },
+        },
+      };
+
+      beforeEach(async () => {
+        server = getInstance({ subscriptionOptions });
+        await server.listen(() => {});
+      });
+
+      it('should call "pubsub.createSubscription" with the options', () => {
+        expect(pubsub.createSubscription.called).to.be.true;
+        const args = pubsub.createSubscription.getCall(0).args;
+        expect(args[2]).to.eql(subscriptionOptions);
+      });
+
+      it('should not call "subscription.create"', () => {
+        expect(subscriptionMock.create.called).to.be.false;
+      });
+    });
+
+    describe('when subscriptionOptions are provided with subscriptionFilter and enableMessageOrdering', () => {
+      const filter = 'attributes.type = "order"';
+
+      beforeEach(async () => {
+        server = getInstance({
+          subscriptionOptions: {
+            ackDeadlineSeconds: 30,
+            filter: 'attributes.type = "other"',
+          },
+          subscriptionFilter: filter,
+          enableMessageOrdering: true,
+        });
+        await server.listen(() => {});
+      });
+
+      it('should merge them, with subscriptionFilter taking precedence', () => {
+        const args = pubsub.createSubscription.getCall(0).args;
+        expect(args[2]).to.eql({
+          ackDeadlineSeconds: 30,
+          filter,
+          enableMessageOrdering: true,
+        });
+      });
+    });
+
+    describe('when subscriptionOptions are provided and init is false', () => {
+      beforeEach(async () => {
+        server = getInstance({
+          init: false,
+          subscriptionOptions: { ackDeadlineSeconds: 30 },
+        });
+        await server.listen(() => {});
+      });
+
+      it('should not create the subscription', () => {
+        expect(pubsub.createSubscription.called).to.be.false;
+        expect(subscriptionMock.create.called).to.be.false;
+      });
+    });
+
     describe('when subscriptionFilter is not provided', () => {
       beforeEach(async () => {
         server = getInstance({});

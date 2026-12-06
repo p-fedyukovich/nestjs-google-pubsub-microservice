@@ -1,10 +1,11 @@
 import {
   ClientConfig,
   CreateSubscriptionOptions,
+  Message,
   PublishOptions,
   SubscriberOptions,
 } from '@google-cloud/pubsub';
-import { Deserializer, Serializer } from '@nestjs/microservices';
+import { Deserializer, MsPattern, Serializer } from '@nestjs/microservices';
 
 /**
  * Settings a subscription is created with, such as a dead-letter policy, a
@@ -39,4 +40,10 @@ export interface GCPubSubOptions {
   serializer?: Serializer;
   deserializer?: Deserializer;
   gracePeriod?: number;
+  /**
+   * Gives the pattern of a message that carries none, such as one published
+   * by Cloud Storage, Eventarc or another non-Nest publisher. Return
+   * `undefined` to leave the message unrouted.
+   */
+  getPattern?: (message: Message) => Exclude<MsPattern, RegExp> | undefined;
 }

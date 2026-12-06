@@ -136,6 +136,10 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
     <td><code>gracePeriod</code></td>
     <td>Only applicable for server. On <code>close()</code>, the server stops dispatching messages and waits up to this many milliseconds for the requests and events being handled to finish, publish their replies and be acknowledged, before it closes the subscription. Messages received meanwhile are redelivered, possibly to another instance (default: <code>10000</code>)</td>
   </tr>
+  <tr>
+    <td><code>getPattern</code></td>
+    <td>Only applicable for server. A function that gives the pattern of a message that carries none, such as one published by Cloud Storage or Eventarc (see <a href="#messages-from-other-publishers">Messages from other publishers</a>)</td>
+  </tr>
 </table>
 
 #### Client
@@ -212,6 +216,33 @@ const server = new GCPubSubServer({
 ```
 
 The subscription is created in the client's project (`my-project`). On the client, the same options let it publish to a topic it may only publish to, while its reply topic and reply subscription are still created. Don't combine a full resource name with `scopedEnvKey`, which is prepended to it.
+
+#### Messages from other publishers
+
+The server routes a message by the pattern a Nest client puts in it. A message published by something else, such as a [Cloud Storage notification](https://cloud.google.com/storage/docs/pubsub-notifications), an Eventarc [CloudEvent](https://cloudevents.io/) or another service, carries no pattern and is not dispatched. Give the server a `getPattern` function that reads the pattern from the message, for example from its attributes:
+
+```typescript
+const server = new GCPubSubServer({
+  topic: 'bucket-notifications',
+  subscription: 'thumbnails',
+  // Cloud Storage puts the event type in the eventType attribute
+  getPattern: (message) => message.attributes.eventType,
+});
+```
+
+```typescript
+@EventPattern('OBJECT_FINALIZE')
+onUpload(
+  @Payload() object: { bucket: string; name: string },
+  @Ctx() context: GCPubSubContext,
+) {
+  const { bucketId, objectId } = context.getMessage().attributes;
+}
+```
+
+To send every such message to one handler, return a constant, for example the topic name: `getPattern: () => 'bucket-notifications'`. A CloudEvent published in binary mode has its type in the `ce-type` attribute.
+
+`getPattern` is called only for a message without a pattern, and only on the server. A message it gives a pattern to is handled as an event, never as a request, and the handler receives its whole body: the parsed JSON, or the raw `Buffer` when the body is not JSON or is empty (Cloud Storage notifications with the `NONE` payload format). The deserializer is not used for it, so a body that has `data` or `id` fields, like a CloudEvent in structured mode, is passed as it is. When `getPattern` returns `undefined` the message is handled as before, and when it throws the message is logged and dropped.
 
 #### Context
 

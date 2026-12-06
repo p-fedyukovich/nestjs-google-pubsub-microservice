@@ -1,3 +1,9 @@
+## [12.3.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.3.0...v12.3.1) (2026-12-06)
+
+### Bug Fixes
+
+* emit streamed replies in the order they were published ([#73](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/73)) ([76cfff5](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/76cfff5b2bd241fcb64f9467474c94876bf4135f))
+
 ## [12.3.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.2.0...v12.3.0) (2026-12-06)
 
 ### Features

@@ -8,6 +8,7 @@ import {
   SubscriberOptions,
 } from '@google-cloud/pubsub';
 import { Logger } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { TimeoutError } from 'rxjs';
 import {
   ClientProxy,
@@ -25,6 +26,8 @@ import {
   GC_PUBSUB_DEFAULT_TOPIC,
   GC_PUBSUB_DEFAULT_USE_ATTRIBUTES,
   GC_PUBSUB_DEFAULT_CHECK_EXISTENCE,
+  GC_PUBSUB_DEFAULT_EPHEMERAL_REPLIES,
+  GC_PUBSUB_EPHEMERAL_REPLY_SUBSCRIPTION_OPTIONS,
   GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE,
   GC_PUBSUB_REPLY_STREAM_ATTRIBUTE,
   GC_PUBSUB_TIMEOUT_ATTRIBUTE,
@@ -38,6 +41,7 @@ import {
   closeSubscription,
   createIfNotExists,
   createSubscription,
+  deleteResource,
   ensureResource,
   flushTopic,
   normalizeTimeout,
@@ -55,8 +59,25 @@ export class GCPubSubClient extends ClientProxy<
 
   protected readonly topicName: string;
   protected readonly publisherConfig: PublishOptions;
-  protected readonly replyTopicName?: string;
-  protected readonly replySubscriptionName?: string;
+  /**
+   * The reply topic and subscription in use: the configured ones, or with
+   * ephemeralReplies, those of the current connection
+   */
+  protected replyTopicName?: string;
+  protected replySubscriptionName?: string;
+  /** The reply topic and subscription the options name, scoped */
+  protected readonly configuredReplyTopicName?: string;
+  protected readonly configuredReplySubscriptionName?: string;
+  protected readonly ephemeralReplies: boolean;
+  /**
+   * The reply topic and subscription the current connection created for
+   * itself, with ephemeralReplies, so that close() deletes them and nothing
+   * else
+   */
+  protected ephemeralReplyNames: {
+    topic: string;
+    subscription: string;
+  } | null = null;
   protected readonly clientConfig: ClientConfig;
   protected readonly subscriberConfig: SubscriberOptions;
   /**
@@ -119,13 +140,18 @@ export class GCPubSubClient extends ClientProxy<
     this.publisherConfig =
       this.options.publisher || GC_PUBSUB_DEFAULT_PUBLISHER_CONFIG;
 
-    this.replyTopicName = this.options.replyTopic
+    this.configuredReplyTopicName = this.options.replyTopic
       ? scopeName(this.scopedEnvKey, this.options.replyTopic)
       : undefined;
+    this.replyTopicName = this.configuredReplyTopicName;
 
-    this.replySubscriptionName = this.options.replySubscription
+    this.configuredReplySubscriptionName = this.options.replySubscription
       ? scopeName(this.scopedEnvKey, this.options.replySubscription)
       : undefined;
+    this.replySubscriptionName = this.configuredReplySubscriptionName;
+
+    this.ephemeralReplies =
+      this.options.ephemeralReplies ?? GC_PUBSUB_DEFAULT_EPHEMERAL_REPLIES;
 
     this.noAck = this.options.noAck ?? GC_PUBSUB_DEFAULT_NO_ACK;
     this.init = this.options.init ?? GC_PUBSUB_DEFAULT_INIT;
@@ -157,6 +183,7 @@ export class GCPubSubClient extends ClientProxy<
 
     await flushTopic(this.topic, this.logger);
     await closeSubscription(this.replySubscription, this.logger);
+    await this.deleteEphemeralReplies();
     await closePubSub(this.client, this.logger);
     this.client = null;
     this.topic = null;
@@ -174,6 +201,7 @@ export class GCPubSubClient extends ClientProxy<
         // client that is set up halfway. Unless close() has taken it over
         if (this.connectionPromise === connection) {
           this.connectionPromise = null;
+          await this.deleteEphemeralReplies();
           await closePubSub(this.client, this.logger);
           this.client = null;
           this.topic = null;
@@ -203,10 +231,30 @@ export class GCPubSubClient extends ClientProxy<
       { init: this.topicInit, checkExistence: this.topicCheckExistence },
     );
 
-    const { replyTopicName, replySubscriptionName } = this;
-    if (replyTopicName && replySubscriptionName) {
-      // The reply topic and subscription follow init and checkExistence
-      const mode = { init: this.init, checkExistence: this.checkExistence };
+    const { configuredReplyTopicName, configuredReplySubscriptionName } = this;
+    if (configuredReplyTopicName && configuredReplySubscriptionName) {
+      let replyTopicName = configuredReplyTopicName;
+      let replySubscriptionName = configuredReplySubscriptionName;
+      if (this.ephemeralReplies) {
+        // Named for this connection only, so that instances sharing one
+        // configuration don't share a reply subscription, and set before
+        // they are created, so that a failed connection deletes them too
+        const suffix = randomUUID();
+        replyTopicName = `${configuredReplyTopicName}-${suffix}`;
+        replySubscriptionName = `${configuredReplySubscriptionName}-${suffix}`;
+        this.ephemeralReplyNames = {
+          topic: replyTopicName,
+          subscription: replySubscriptionName,
+        };
+      }
+      this.replyTopicName = replyTopicName;
+      this.replySubscriptionName = replySubscriptionName;
+
+      // The reply topic and subscription follow init and checkExistence,
+      // unless they are ephemeral: those never exist yet
+      const mode = this.ephemeralReplies
+        ? { init: true, checkExistence: false }
+        : { init: this.init, checkExistence: this.checkExistence };
       const replyTopic = client.topic(replyTopicName);
 
       await this.ensureResource(
@@ -222,6 +270,8 @@ export class GCPubSubClient extends ClientProxy<
         this.subscriberConfig,
       );
       const subscriptionOptions: GCPubSubSubscriptionOptions = {
+        ...(this.ephemeralReplies &&
+          GC_PUBSUB_EPHEMERAL_REPLY_SUBSCRIPTION_OPTIONS),
         ...this.replySubscriptionOptions,
         ...(this.replySubscriptionFilter && {
           filter: this.replySubscriptionFilter,
@@ -303,6 +353,26 @@ export class GCPubSubClient extends ClientProxy<
 
   public createClient(): PubSub {
     return new PubSub(this.clientConfig);
+  }
+
+  /**
+   * Deletes the reply subscription and topic the connection created for
+   * itself with ephemeralReplies. Called once the subscription is closed, and
+   * while the PubSub client is still open.
+   */
+  protected async deleteEphemeralReplies(): Promise<void> {
+    const names = this.ephemeralReplyNames;
+    this.ephemeralReplyNames = null;
+    this.replyTopicName = this.configuredReplyTopicName;
+    this.replySubscriptionName = this.configuredReplySubscriptionName;
+    if (!names || !this.client) {
+      return;
+    }
+    await deleteResource(
+      this.client.subscription(names.subscription),
+      this.logger,
+    );
+    await deleteResource(this.client.topic(names.topic), this.logger);
   }
 
   protected async dispatchEvent(packet: ReadPacket): Promise<any> {

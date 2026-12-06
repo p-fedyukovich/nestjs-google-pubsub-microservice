@@ -116,8 +116,12 @@ describe('GCPubSubClient', () => {
           expect(subscriptionMock.create.called).to.be.true;
         });
 
-        it('should call "subscription.on" twice', async () => {
-          expect(subscriptionMock.on.callCount).to.eq(2);
+        it('should listen to message, error and close', async () => {
+          expect(
+            subscriptionMock.on
+              .getCalls()
+              .map((call: sinon.SinonSpyCall) => call.args[0]),
+          ).to.eql(['message', 'error', 'close']);
         });
       });
 
@@ -159,8 +163,12 @@ describe('GCPubSubClient', () => {
             expect(subscriptionMock.create.called).to.be.false;
           });
 
-          it('should call "subscription.on" twice', async () => {
-            expect(subscriptionMock.on.callCount).to.eq(2);
+          it('should listen to message, error and close', async () => {
+            expect(
+              subscriptionMock.on
+                .getCalls()
+                .map((call: sinon.SinonSpyCall) => call.args[0]),
+            ).to.eql(['message', 'error', 'close']);
           });
         });
 
@@ -203,8 +211,12 @@ describe('GCPubSubClient', () => {
             expect(subscriptionMock.exists.called).to.be.false;
           });
 
-          it('should call "subscription.on" twice', () => {
-            expect(subscriptionMock.on.callCount).to.eq(2);
+          it('should listen to message, error and close', () => {
+            expect(
+              subscriptionMock.on
+                .getCalls()
+                .map((call: sinon.SinonSpyCall) => call.args[0]),
+            ).to.eql(['message', 'error', 'close']);
           });
         });
       });
@@ -1368,6 +1380,76 @@ describe('GCPubSubClient', () => {
       const create = sandbox.stub().rejects({ code: ALREADY_EXISTS });
       await client['createIfNotExists'](create);
       expect(create.called).to.be.true;
+    });
+  });
+
+  describe('status', () => {
+    const record = (target: GCPubSubClient) => {
+      const values: string[] = [];
+      target.status.subscribe((value) => values.push(value));
+      return values;
+    };
+    const closeEvent = () =>
+      subscriptionMock.on
+        .getCalls()
+        .find((call: sinon.SinonSpyCall) => call.args[0] === 'close')
+        .args[1] as () => void;
+
+    beforeEach(() => {
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubscription',
+      });
+      sandbox.stub(client['logger'], 'error');
+    });
+
+    it('should be connected once connected, and disconnected after close()', async () => {
+      const statuses = record(client);
+
+      await client.connect();
+      expect(statuses).to.eql(['connected']);
+
+      await client.close();
+      expect(statuses).to.eql(['connected', 'disconnected']);
+    });
+
+    it('should be disconnected when connect() fails', async () => {
+      const statuses = record(client);
+      subscriptionMock.create.rejects(new Error('denied'));
+
+      await client.connect().catch(() => undefined);
+
+      expect(statuses).to.eql(['disconnected']);
+    });
+
+    it('should be disconnected, and log it, when Pub/Sub closes the reply subscription', async () => {
+      const statuses = record(client);
+      await client.connect();
+
+      closeEvent()();
+
+      expect(statuses).to.eql(['connected', 'disconnected']);
+      expect(
+        (client['logger'].error as sinon.SinonStub).calledWithMatch(
+          /no longer receives replies/,
+        ),
+      ).to.be.true;
+    });
+
+    it('should not log the reply subscription that close() closes', async () => {
+      await client.connect();
+      subscriptionMock.close.callsFake((callback: () => void) => {
+        closeEvent()();
+        callback();
+      });
+
+      await client.close();
+
+      expect(
+        (client['logger'].error as sinon.SinonStub).calledWithMatch(
+          /no longer receives replies/,
+        ),
+      ).to.be.false;
     });
   });
 

@@ -45,8 +45,12 @@ import {
   unwrapRecord,
 } from './gc-pubsub.utils';
 import { GCPubSubEvents } from './gc-pubsub.events';
+import { GCPubSubStatus } from './gc-pubsub.status';
 
-export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
+export class GCPubSubClient extends ClientProxy<
+  GCPubSubEvents,
+  GCPubSubStatus
+> {
   protected readonly logger = new Logger(GCPubSubClient.name);
 
   protected readonly topicName: string;
@@ -149,6 +153,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     this.client = null;
     this.topic = null;
     this.replySubscription = null;
+    this._status$.next(GCPubSubStatus.DISCONNECTED);
   }
 
   async connect(): Promise<PubSub> {
@@ -165,6 +170,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
           this.client = null;
           this.topic = null;
           this.replySubscription = null;
+          this._status$.next(GCPubSubStatus.DISCONNECTED);
         }
         throw error;
       });
@@ -230,7 +236,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         mode,
       );
 
-      this.replySubscription
+      replySubscription
         .on('message', async (message: Message) => {
           let isHandled: boolean;
           try {
@@ -260,9 +266,24 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
           // once those are taken the client would receive no reply at all.
           message.ack();
         })
-        .on('error', (err: any) => this.logger.error(err));
+        .on('error', (err: any) => this.logger.error(err))
+        .on('close', () => {
+          // Closed by @google-cloud/pubsub itself, after an error it doesn't
+          // retry, rather than by close(), which drops the connection first
+          if (
+            !this.connectionPromise ||
+            this.replySubscription !== replySubscription
+          ) {
+            return;
+          }
+          this._status$.next(GCPubSubStatus.DISCONNECTED);
+          this.logger.error(
+            `Reply subscription ${replySubscriptionName} was closed after an error that is not retried, so the client no longer receives replies`,
+          );
+        });
     }
 
+    this._status$.next(GCPubSubStatus.CONNECTED);
     return client;
   }
 

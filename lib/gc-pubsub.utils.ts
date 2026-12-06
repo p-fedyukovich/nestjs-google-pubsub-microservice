@@ -1,6 +1,13 @@
 import { PubSub, Subscription, Topic } from '@google-cloud/pubsub';
-import { GC_PUBSUB_TIMEOUT_ATTRIBUTE } from './gc-pubsub.constants';
+import { LoggerService } from '@nestjs/common';
+import {
+  ALREADY_EXISTS,
+  GC_PUBSUB_TIMEOUT_ATTRIBUTE,
+} from './gc-pubsub.constants';
+import { GCPubSubSubscriptionOptions } from './gc-pubsub.interface';
 import { GCPubSubRecord } from './gc-pubsub.record';
+
+type ErrorLogger = Pick<LoggerService, 'error'>;
 
 /**
  * Prepends the scopedEnvKey to a topic or subscription name. A full resource
@@ -17,36 +24,115 @@ export function scopeName(
   return `${scopedEnvKey}${name}`;
 }
 
+/**
+ * Creates a topic or subscription. One that exists already counts as
+ * created.
+ */
+export async function createIfNotExists(
+  create: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await create();
+  } catch (error: any) {
+    if (error.code !== ALREADY_EXISTS) {
+      throw error;
+    }
+  }
+}
+
+/**
+ * Creates a subscription. Only `PubSub.createSubscription` applies settings
+ * such as a filter, so it is used when there are any.
+ */
+export function createSubscription(
+  pubsub: PubSub,
+  subscription: Subscription,
+  topicName: string,
+  subscriptionName: string,
+  options: GCPubSubSubscriptionOptions,
+): Promise<unknown> {
+  return Object.keys(options).length
+    ? pubsub.createSubscription(topicName, subscriptionName, options)
+    : subscription.create();
+}
+
+/**
+ * Makes a topic or subscription ready to use, as the `init` and
+ * `checkExistence` options ask: creates it, checks that it exists, or
+ * neither. Resolves to `false` only when it was checked and does not exist.
+ */
+export async function ensureResource(
+  resource: Pick<Topic | Subscription, 'exists'>,
+  create: () => Promise<unknown>,
+  { init, checkExistence }: { init: boolean; checkExistence: boolean },
+): Promise<boolean> {
+  if (init) {
+    await create();
+    return true;
+  }
+  if (checkExistence) {
+    const [exists] = await resource.exists();
+    return exists;
+  }
+  return true;
+}
+
+/**
+ * Runs a callback-style close or flush. An error is logged rather than
+ * thrown, so that the close() calling it still releases everything else.
+ */
+function settle(
+  action: string,
+  logger: ErrorLogger,
+  run: (callback: (err?: Error | null) => void) => void,
+): Promise<void> {
+  return new Promise((resolve) => {
+    run((err) => {
+      if (err) {
+        logger.error(`Could not ${action}: ${err.message}`, err.stack);
+      }
+      resolve();
+    });
+  });
+}
+
 export async function closeSubscription(
   subscription: Subscription | null,
+  logger: ErrorLogger,
 ): Promise<void> {
   if (!subscription) {
     return;
   }
 
-  return new Promise((resolve) => {
-    subscription.close(() => resolve());
-  });
+  return settle(`close subscription ${subscription.name}`, logger, (callback) =>
+    subscription.close(callback),
+  );
 }
 
-export async function closePubSub(pubsub: PubSub | null): Promise<void> {
+export async function closePubSub(
+  pubsub: PubSub | null,
+  logger: ErrorLogger,
+): Promise<void> {
   if (!pubsub) {
     return;
   }
 
-  return new Promise((resolve) => {
-    pubsub.close(() => resolve());
-  });
+  return settle('close the PubSub client', logger, (callback) =>
+    pubsub.close(callback),
+  );
 }
 
-export async function flushTopic(topic: Topic | null): Promise<void> {
+export async function flushTopic(
+  topic: Topic | null,
+  logger: ErrorLogger,
+): Promise<void> {
   if (!topic) {
     return;
   }
 
-  return new Promise((resolve) => {
-    topic.flush(() => resolve());
-  });
+  return settle(`flush topic ${topic.name}`, logger, (callback) =>
+    topic.flush(callback),
+  );
 }
 
 // The server reads these attributes to route a message, to reply to it and to

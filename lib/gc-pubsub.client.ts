@@ -17,7 +17,6 @@ import {
 } from '@nestjs/microservices';
 
 import {
-  ALREADY_EXISTS,
   GC_PUBSUB_DEFAULT_CLIENT_CONFIG,
   GC_PUBSUB_DEFAULT_INIT,
   GC_PUBSUB_DEFAULT_NO_ACK,
@@ -37,6 +36,9 @@ import {
 import {
   closePubSub,
   closeSubscription,
+  createIfNotExists,
+  createSubscription,
+  ensureResource,
   flushTopic,
   normalizeTimeout,
   scopeName,
@@ -78,6 +80,11 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     Map<string, { next: number; received: Map<number, WritePacket> }>
   >();
 
+  /**
+   * @param options - the common and the client options
+   * (`GCPubSubClientOptions`). The type allows the server ones too, so that
+   * one object can configure both, but they have no effect here.
+   */
   constructor(protected readonly options: GCPubSubOptions) {
     super();
 
@@ -132,9 +139,9 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     this.connectionPromise = null;
     await connection?.catch((): void => undefined);
 
-    await flushTopic(this.topic);
-    await closeSubscription(this.replySubscription);
-    await closePubSub(this.client);
+    await flushTopic(this.topic, this.logger);
+    await closeSubscription(this.replySubscription, this.logger);
+    await closePubSub(this.client, this.logger);
     this.client = null;
     this.topic = null;
     this.replySubscription = null;
@@ -150,7 +157,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         // client that is set up halfway. Unless close() has taken it over
         if (this.connectionPromise === connection) {
           this.connectionPromise = null;
-          await closePubSub(this.client);
+          await closePubSub(this.client, this.logger);
           this.client = null;
           this.topic = null;
           this.replySubscription = null;
@@ -166,65 +173,56 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected async createConnection(): Promise<PubSub> {
     this.client = this.createClient();
 
-    this.topic = this.client.topic(this.topicName, this.publisherConfig);
+    const topic = this.client.topic(this.topicName, this.publisherConfig);
+    this.topic = topic;
 
-    if (this.topicInit) {
-      await this.createIfNotExists(this.topic.create.bind(this.topic));
-    } else if (this.topicCheckExistence) {
-      const [topicExists] = await this.topic.exists();
-
-      if (!topicExists) {
-        const message = `PubSub client is not connected: topic ${this.topicName} does not exist`;
-        this.logger.error(message);
-        throw new Error(message);
-      }
-    }
+    await this.ensureResource(
+      'topic',
+      this.topicName,
+      topic,
+      () => topic.create(),
+      { init: this.topicInit, checkExistence: this.topicCheckExistence },
+    );
 
     if (this.replyTopicName && this.replySubscriptionName) {
+      // The reply topic and subscription follow init and checkExistence
+      const mode = { init: this.init, checkExistence: this.checkExistence };
       const replyTopic = this.client.topic(this.replyTopicName);
 
-      if (this.init) {
-        await this.createIfNotExists(replyTopic.create.bind(replyTopic));
-      } else if (this.checkExistence) {
-        const [exists] = await replyTopic.exists();
-        if (!exists) {
-          const message = `PubSub client is not connected: topic ${this.replyTopicName} does not exist`;
-          this.logger.error(message);
-          throw new Error(message);
-        }
-      }
+      await this.ensureResource(
+        'topic',
+        this.replyTopicName,
+        replyTopic,
+        () => replyTopic.create(),
+        mode,
+      );
 
-      this.replySubscription = replyTopic.subscription(
+      const replySubscription = replyTopic.subscription(
         this.replySubscriptionName,
         this.subscriberConfig,
       );
+      this.replySubscription = replySubscription;
+      const subscriptionOptions: GCPubSubSubscriptionOptions = {
+        ...this.replySubscriptionOptions,
+        ...(this.replySubscriptionFilter && {
+          filter: this.replySubscriptionFilter,
+        }),
+      };
 
-      if (this.init) {
-        const subscriptionOptions: GCPubSubSubscriptionOptions = {
-          ...this.replySubscriptionOptions,
-          ...(this.replySubscriptionFilter && {
-            filter: this.replySubscriptionFilter,
-          }),
-        };
-
-        await this.createIfNotExists(
-          Object.keys(subscriptionOptions).length
-            ? () =>
-                this.client!.createSubscription(
-                  this.replyTopicName!,
-                  this.replySubscriptionName!,
-                  subscriptionOptions,
-                )
-            : this.replySubscription.create.bind(this.replySubscription),
-        );
-      } else if (this.checkExistence) {
-        const [exists] = await this.replySubscription.exists();
-        if (!exists) {
-          const message = `PubSub client is not connected: subscription ${this.replySubscriptionName} does not exist`;
-          this.logger.error(message);
-          throw new Error(message);
-        }
-      }
+      await this.ensureResource(
+        'subscription',
+        this.replySubscriptionName,
+        replySubscription,
+        () =>
+          createSubscription(
+            this.client,
+            replySubscription,
+            this.replyTopicName,
+            this.replySubscriptionName,
+            subscriptionOptions,
+          ),
+        mode,
+      );
 
       this.replySubscription
         .on('message', async (message: Message) => {
@@ -487,12 +485,29 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   }
 
   public async createIfNotExists(create: () => Promise<any>) {
-    try {
-      await create();
-    } catch (error: any) {
-      if (error.code !== ALREADY_EXISTS) {
-        throw error;
-      }
+    return createIfNotExists(create);
+  }
+
+  /**
+   * Creates the topic or subscription, or checks that it exists, as the
+   * `init` and `checkExistence` options given ask
+   */
+  protected async ensureResource(
+    kind: 'topic' | 'subscription',
+    name: string,
+    resource: Pick<Topic | Subscription, 'exists'>,
+    create: () => Promise<unknown>,
+    mode: { init: boolean; checkExistence: boolean },
+  ): Promise<void> {
+    const exists = await ensureResource(
+      resource,
+      () => this.createIfNotExists(create),
+      mode,
+    );
+    if (!exists) {
+      const message = `PubSub client is not connected: ${kind} ${name} does not exist`;
+      this.logger.error(message);
+      throw new Error(message);
     }
   }
 

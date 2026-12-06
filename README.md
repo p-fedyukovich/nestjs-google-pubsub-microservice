@@ -107,7 +107,7 @@ On `close()`, the server stops dispatching messages and waits up to `gracePeriod
 
 ## Options
 
-`GCPubSubServer` and `GCPubSubClient` take the same options object. Some options apply to one side only.
+`GCPubSubServer` and `GCPubSubClient` take the same options object (`GCPubSubOptions`), so one object can configure both. Some options apply to one side only. To type the options of one side, use `GCPubSubServerOptions` or `GCPubSubClientOptions`, which have the common options and that side's own.
 
 ### Common options
 

@@ -1,7 +1,9 @@
 import * as sinon from 'sinon';
 import { GCPubSubServer } from './gc-pubsub.server';
+// Nest's own constant, so the spec fails if the server's copy of the text
+// drifts from it. An internal path, but the library itself doesn't use it
 import { NO_MESSAGE_HANDLER } from '@nestjs/microservices/constants';
-import { BaseRpcContext } from '@nestjs/microservices/ctx-host/base-rpc.context';
+import { BaseRpcContext } from '@nestjs/microservices';
 import { ALREADY_EXISTS } from './gc-pubsub.constants';
 import { GCPubSubOptions } from './gc-pubsub.interface';
 import { Message } from '@google-cloud/pubsub';
@@ -372,6 +374,25 @@ describe('GCPubSubServer', () => {
       await server.close();
       expect(topicMock.flush.calledOnce).to.be.true;
       expect(otherTopic.flush.called).to.be.false;
+    });
+
+    it('should log a subscription that fails to close and still release the rest', async () => {
+      server = getInstance({});
+      await server.listen(() => {});
+      await server.sendMessage({}, 'replyTo', '1');
+      subscriptionMock.close.callsFake((callback: (err: Error) => void) =>
+        callback(new Error('unavailable')),
+      );
+
+      await server.close();
+
+      expect(
+        (server['logger'].error as sinon.SinonStub).calledWithMatch(
+          /^Could not close subscription .*: unavailable$/,
+        ),
+      ).to.be.true;
+      expect(topicMock.flush.calledOnce).to.be.true;
+      expect(pubsub.close.calledOnce).to.be.true;
     });
 
     describe('with a message being handled', () => {

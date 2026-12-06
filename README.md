@@ -130,6 +130,14 @@ server.status.subscribe((status) => {
 - `connected`: the server listens to its subscription, or the client's topic and reply subscription are ready.
 - `disconnected`: the server or the client was closed, failed to start, or `@google-cloud/pubsub` closed its subscription after an error it doesn't retry, such as the subscription being deleted or access to it being revoked. In the last case the server receives no more messages, or the client no more replies, and the error is logged.
 
+To handle the errors of the subscription yourself, add a listener with `on()`. The server attaches it to its subscription, and the client to its reply subscription, also after `close()` and a new `listen()` or `connect()`:
+
+```typescript
+server.on('error', (error) => {
+  // report the error
+});
+```
+
 ## Options
 
 `GCPubSubServer` and `GCPubSubClient` take the same options object (`GCPubSubOptions`), so one object can configure both. Some options apply to one side only. To type the options of one side, use `GCPubSubServerOptions` or `GCPubSubClientOptions`, which have the common options and that side's own.

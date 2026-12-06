@@ -303,6 +303,17 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     partialPacket: ReadPacket,
     callback: (packet: WritePacket) => void,
   ) {
+    if (!this.replyTopicName || !this.replySubscriptionName) {
+      // No reply could reach this client: fail now instead of publishing a
+      // request that is never answered
+      callback({
+        err: new Error(
+          'GCPubSubClient needs the replyTopic and replySubscription options to send() requests. Use emit() to publish events without them',
+        ),
+      });
+      return;
+    }
+
     try {
       const {
         data,

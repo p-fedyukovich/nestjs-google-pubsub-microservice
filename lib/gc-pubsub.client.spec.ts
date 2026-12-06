@@ -529,6 +529,32 @@ describe('GCPubSubClient', () => {
   });
 
   describe('publish', () => {
+    for (const options of [
+      {},
+      { replyTopic: 'replyTopic' },
+      { replySubscription: 'replySubscription' },
+    ]) {
+      describe(`with the reply options ${JSON.stringify(options)}`, () => {
+        beforeEach(() => {
+          client = getInstance(options);
+          (client as any).topic = topicMock;
+        });
+
+        it('should fail the request without publishing it', () => {
+          const callback = sandbox.spy();
+
+          client['publish']({ pattern: 'test', data: 'data' }, callback);
+
+          expect(topicMock.publishMessage.called).to.be.false;
+          expect(client['routingMap'].size).to.be.eq(0);
+          expect(callback.calledOnce).to.be.true;
+          expect(callback.getCall(0).args[0].err.message).to.contain(
+            'needs the replyTopic and replySubscription options',
+          );
+        });
+      });
+    }
+
     describe('useAttributes=false', () => {
       const pattern = 'test';
       const msg = { pattern, data: 'data' };
@@ -1177,7 +1203,11 @@ describe('GCPubSubClient', () => {
     });
 
     it('should round a timeout up to whole milliseconds', () => {
-      client = getInstance({ requestTimeout: 1.2 });
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubscription',
+        requestTimeout: 1.2,
+      });
       (client as any).topic = topicMock;
 
       request(1);
@@ -1194,7 +1224,10 @@ describe('GCPubSubClient', () => {
     }
 
     it('should fail a request whose record timeout is invalid, without publishing it', () => {
-      client = getInstance({});
+      client = getInstance({
+        replyTopic: 'replyTopic',
+        replySubscription: 'replySubscription',
+      });
       (client as any).topic = topicMock;
 
       const { result } = request(new GCPubSubRecord(1, { timeout: -5 }));

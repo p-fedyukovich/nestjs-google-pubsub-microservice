@@ -83,7 +83,7 @@ client.send('sum', [1, 2, 3]).subscribe((result) => console.log(result));
 client.emit('price_changed', 42);
 ```
 
-The server publishes the response to a request on the client's `replyTopic`, and the client reads it from `replySubscription`. Without both options the client can still `emit()` events, but `send()` never gets a response. Every client instance needs its own reply topic and subscription (see [Multiple client instances](#multiple-client-instances)).
+The server publishes the response to a request on the client's `replyTopic`, and the client reads it from `replySubscription`. Without both options the client can still `emit()` events, but `send()` fails with an error without publishing the request. Every client instance needs its own reply topic and subscription (see [Multiple client instances](#multiple-client-instances)).
 
 ### Shutdown
 

@@ -14,6 +14,8 @@ Tests run on Vitest, because NestJS 12 packages are ESM-only and Jest can load t
 npm run build          # tsc -p tsconfig.build.json → dist/ (excludes *.spec.ts; only dist/ is published via "files")
 npm run lint           # eslint --fix over lib/**/*.ts (flat config in eslint.config.mjs)
 npm run format         # prettier over all .ts
+npm run lint:check     # the same without fixing; CI runs these two checks
+npm run format:check   # prettier --check over all .ts
 npm test               # unit tests: vitest (vitest.config.mts), lib/**/*.spec.ts colocated with sources
 npm run typecheck      # tsc --noEmit over the lib/unit-spec and e2e projects
 npm run test:e2e       # e2e tests in tests/e2e (tests/vitest.e2e.config.mts, files run sequentially; needs Pub/Sub emulator, see below)

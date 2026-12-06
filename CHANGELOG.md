@@ -1,3 +1,9 @@
+## [12.2.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.1.2...v12.2.0) (2026-12-06)
+
+### Features
+
+* add settings for the subscriptions the transport creates ([#70](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/70)) ([43180a6](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/43180a6e155838d9fc57bff0827d97dc453189c1))
+
 ## [12.1.2](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.1.1...v12.1.2) (2026-12-05)
 
 ### Bug Fixes

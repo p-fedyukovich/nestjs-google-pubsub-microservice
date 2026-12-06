@@ -47,6 +47,7 @@ import {
   scopeName,
 } from './gc-pubsub.utils';
 import { GCPubSubEvents } from './gc-pubsub.events';
+import { GCPubSubStatus } from './gc-pubsub.status';
 
 // The error Nest's own transports answer a request without a handler with.
 // It is not exported from the package root, and its other paths are internal
@@ -54,7 +55,7 @@ const NO_MESSAGE_HANDLER =
   'There is no matching message handler defined in the remote service.';
 
 export class GCPubSubServer
-  extends Server<GCPubSubEvents>
+  extends Server<GCPubSubEvents, GCPubSubStatus>
   implements CustomTransportStrategy
 {
   protected logger = new Logger(GCPubSubServer.name);
@@ -151,6 +152,7 @@ export class GCPubSubServer
       await closePubSub(client, this.logger);
       this.client = null;
       this.subscription = null;
+      this._status$.next(GCPubSubStatus.DISCONNECTED);
       throw error;
     }
 
@@ -172,8 +174,20 @@ export class GCPubSubServer
         this.messagesInFlight.add(settled);
         return settled;
       })
-      .on('error', (err: any) => this.logger.error(err));
+      .on('error', (err: any) => this.logger.error(err))
+      .on('close', () => {
+        // Closed by @google-cloud/pubsub itself, after an error it doesn't
+        // retry, rather than by close() or a later listen()
+        if (this.isClosing || this.subscription !== subscription) {
+          return;
+        }
+        this._status$.next(GCPubSubStatus.DISCONNECTED);
+        this.logger.error(
+          `Subscription ${this.subscriptionName} was closed after an error that is not retried, so the server no longer receives messages`,
+        );
+      });
 
+    this._status$.next(GCPubSubStatus.CONNECTED);
     callback();
   }
 
@@ -289,6 +303,7 @@ export class GCPubSubServer
     this.client = null;
     this.subscription = null;
     this.pendingEventListeners = [];
+    this._status$.next(GCPubSubStatus.DISCONNECTED);
   }
 
   public async handleMessage(message: Message) {

@@ -9,7 +9,7 @@
 A [NestJS microservice](https://docs.nestjs.com/microservices/basics) transport for [Google Cloud Pub/Sub](https://cloud.google.com/pubsub). `GCPubSubServer` runs your `@MessagePattern` and `@EventPattern` handlers on messages from a Pub/Sub subscription, and `GCPubSubClient` sends requests with `send()` and events with `emit()`.
 
 - [Installation](#installation)
-- [Getting started](#getting-started): [server](#server), [client](#client), [shutdown](#shutdown)
+- [Getting started](#getting-started): [server](#server), [client](#client), [shutdown](#shutdown), [status](#status)
 - [Options](#options)
 - [Handling messages](#handling-messages): [context](#context), [acknowledgement](#message-acknowledgement), [streamed replies](#streamed-replies), [messages from other publishers](#messages-from-other-publishers)
 - [Sending messages](#sending-messages): [message format](#message-format), [attributes and ordering keys](#attributes-and-ordering-keys), [timeouts](#timeouts), [multiple client instances](#multiple-client-instances)
@@ -104,6 +104,31 @@ export class GCPubSubController implements OnApplicationShutdown {
 ```
 
 On `close()`, the server stops dispatching messages and waits up to `gracePeriod` milliseconds (10 seconds by default) for the requests and events being handled to finish, publish their replies and be acknowledged. Only then does it close the subscription. Messages that arrive in the meantime are redelivered, possibly to another instance.
+
+### Status
+
+Like NestJS's built-in transports, the server and the client emit their status through the `status` observable, with the values of `GCPubSubStatus`:
+
+```typescript
+import {
+  GCPubSubServer,
+  GCPubSubStatus,
+} from 'nestjs-google-pubsub-microservice';
+
+const server = new GCPubSubServer({
+  topic: 'cats_topic',
+  subscription: 'cats_subscription',
+});
+
+server.status.subscribe((status) => {
+  if (status === GCPubSubStatus.DISCONNECTED) {
+    // for example, mark the instance unhealthy
+  }
+});
+```
+
+- `connected`: the server listens to its subscription, or the client's topic and reply subscription are ready.
+- `disconnected`: the server or the client was closed, failed to start, or `@google-cloud/pubsub` closed its subscription after an error it doesn't retry, such as the subscription being deleted or access to it being revoked. In the last case the server receives no more messages, or the client no more replies, and the error is logged.
 
 ## Options
 

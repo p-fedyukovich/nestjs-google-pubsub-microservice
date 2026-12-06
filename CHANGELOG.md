@@ -1,3 +1,9 @@
+## [12.7.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.7.0...v12.7.1) (2026-12-06)
+
+### Bug Fixes
+
+* keep event listeners across restarts and support them on the client ([c35ddcb](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/c35ddcbfb2615db51cd52079018025ede124c24e))
+
 ## [12.7.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.6.2...v12.7.0) (2026-12-06)
 
 ### Features

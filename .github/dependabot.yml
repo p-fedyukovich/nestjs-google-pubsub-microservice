@@ -1,0 +1,47 @@
+# The commit prefixes decide whether a merged update releases (the
+# release rules in package.json): build(deps) releases a patch, chore and
+# ci don't. The library has no dependencies of its own, only
+# devDependencies and peerDependencies (which Dependabot leaves alone), so
+# its updates are chore(deps-dev) and ship nothing.
+# Version updates wait 3 days after a release by default (cooldown).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      prefix-development: chore
+      include: scope
+    groups:
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Follows the lowest supported Node.js (engines), not the latest one
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  # semantic-release and its plugins, installed by release.yml
+  - package-ecosystem: npm
+    directory: /release
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      release-tooling:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        update-types: [minor, patch]

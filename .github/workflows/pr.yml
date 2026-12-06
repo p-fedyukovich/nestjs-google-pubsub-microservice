@@ -43,6 +43,12 @@ jobs:
       - name: Load the built package with require()
         run: node -e "require('./dist')"
 
+      # Checks the packed tarball as consumers get it: its types resolve
+      # under every module resolution, and package.json only points at
+      # files it ships
+      - name: Check the published package
+        run: npm run check:package
+
       # Vitest strips types without checking them
       - name: Type-check sources and specs
         run: npm run typecheck

@@ -5,6 +5,7 @@ import {
   closeSubscription,
   createIfNotExists,
   createSubscription,
+  deleteResource,
   ensureResource,
   flushTopic,
 } from './gc-pubsub.utils';
@@ -109,6 +110,43 @@ describe('gc-pubsub.utils', () => {
       expect(result).to.be.true;
       expect(create.called).to.be.false;
       expect(res.exists.called).to.be.false;
+    });
+  });
+
+  describe('deleteResource', () => {
+    const logger = () => ({ error: sinon.stub() });
+
+    it('should delete the resource', async () => {
+      const resource = { name: 'r', delete: sinon.stub().resolves() };
+
+      await deleteResource(resource as any, logger());
+
+      expect(resource.delete.calledOnce).to.be.true;
+    });
+
+    it('should ignore a NOT_FOUND error', async () => {
+      const log = logger();
+      const resource = { name: 'r', delete: sinon.stub().rejects({ code: 5 }) };
+
+      await deleteResource(resource as any, log);
+
+      expect(log.error.called).to.be.false;
+    });
+
+    it('should log another error instead of throwing it', async () => {
+      const log = logger();
+      const resource = {
+        name: 'projects/p/topics/r',
+        delete: sinon.stub().rejects(new Error('PERMISSION_DENIED')),
+      };
+
+      await deleteResource(resource as any, log);
+
+      expect(
+        log.error.calledWithMatch(
+          'Could not delete projects/p/topics/r: PERMISSION_DENIED',
+        ),
+      ).to.be.true;
     });
   });
 

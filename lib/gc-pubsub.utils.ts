@@ -3,6 +3,7 @@ import { LoggerService } from '@nestjs/common';
 import {
   ALREADY_EXISTS,
   GC_PUBSUB_TIMEOUT_ATTRIBUTE,
+  NOT_FOUND,
 } from './gc-pubsub.constants';
 import { GCPubSubSubscriptionOptions } from './gc-pubsub.interface';
 import { GCPubSubRecord } from './gc-pubsub.record';
@@ -94,6 +95,27 @@ function settle(
       resolve();
     });
   });
+}
+
+/**
+ * Deletes a topic or subscription. One that does not exist counts as
+ * deleted, and another error is logged rather than thrown, as in the close
+ * helpers below.
+ */
+export async function deleteResource(
+  resource: Pick<Topic | Subscription, 'delete' | 'name'>,
+  logger: ErrorLogger,
+): Promise<void> {
+  try {
+    await resource.delete();
+  } catch (error: any) {
+    if (error?.code !== NOT_FOUND) {
+      logger.error(
+        `Could not delete ${resource.name}: ${error?.message}`,
+        error?.stack,
+      );
+    }
+  }
 }
 
 export async function closeSubscription(

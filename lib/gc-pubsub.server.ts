@@ -66,7 +66,14 @@ export class GCPubSubServer
   protected readonly subscriptionName: string;
   protected readonly subscriberConfig: SubscriberOptions;
   protected readonly noAck: boolean;
+  /**
+   * The reply topics with replies being published, by name, so that close()
+   * flushes the instances that batch them. A topic is dropped once none is
+   * left: a client with ephemeralReplies names a new one on each connection.
+   */
   protected readonly replyTopics: Map<string, Topic>;
+  /** How many replies are being published to each topic in replyTopics */
+  protected readonly replyTopicPublishes = new Map<string, number>();
   protected readonly init: boolean;
   protected readonly checkExistence: boolean;
   protected readonly topicInit: boolean;
@@ -301,6 +308,7 @@ export class GCPubSubServer
     );
 
     this.replyTopics.clear();
+    this.replyTopicPublishes.clear();
 
     await closePubSub(this.client, this.logger);
     // Released, so that unwrap() and on() don't hand out or listen to
@@ -495,16 +503,41 @@ export class GCPubSubServer
       this.replyTopics.set(replyTo, topic);
     }
 
-    await topic.publishMessage({
-      json: outgoingResponse,
-      attributes: {
-        id,
-        ...(position && {
-          [GC_PUBSUB_REPLY_STREAM_ATTRIBUTE]: position.stream,
-          [GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE]: String(position.seq),
-        }),
-      },
-    });
+    this.replyTopicPublishes.set(
+      replyTo,
+      (this.replyTopicPublishes.get(replyTo) ?? 0) + 1,
+    );
+    try {
+      await topic.publishMessage({
+        json: outgoingResponse,
+        attributes: {
+          id,
+          ...(position && {
+            [GC_PUBSUB_REPLY_STREAM_ATTRIBUTE]: position.stream,
+            [GC_PUBSUB_REPLY_SEQUENCE_ATTRIBUTE]: String(position.seq),
+          }),
+        },
+      });
+    } finally {
+      this.releaseReplyTopic(replyTo, topic);
+    }
+  }
+
+  /**
+   * Counts a reply to the topic as published, and drops the topic once it
+   * has none left, unless close() or another listen() has replaced it
+   */
+  protected releaseReplyTopic(replyTo: string, topic: Topic): void {
+    if (this.replyTopics.get(replyTo) !== topic) {
+      return;
+    }
+    const left = (this.replyTopicPublishes.get(replyTo) ?? 1) - 1;
+    if (left > 0) {
+      this.replyTopicPublishes.set(replyTo, left);
+    } else {
+      this.replyTopicPublishes.delete(replyTo);
+      this.replyTopics.delete(replyTo);
+    }
   }
 
   public async createIfNotExists(create: () => Promise<any>) {

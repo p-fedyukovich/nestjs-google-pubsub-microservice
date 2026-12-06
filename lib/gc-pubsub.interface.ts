@@ -113,9 +113,17 @@ export interface GCPubSubClientOptions extends GCPubSubCommonOptions {
   replyTopic?: string;
   /**
    * The subscription the client reads responses from. Required for
-   * `send()`. Every client instance needs its own.
+   * `send()`. Every client instance needs its own, or `ephemeralReplies`.
    */
   replySubscription?: string;
+  /**
+   * If `true`, every connection creates its own reply topic and
+   * subscription, named after `replyTopic` and `replySubscription` with a
+   * random suffix, and `close()` deletes them. It lets instances share one
+   * configuration. `init` and `checkExistence` don't apply to them. Defaults
+   * to `false`.
+   */
+  ephemeralReplies?: boolean;
   /** The same as `subscriptionFilter`, for the reply subscription */
   replySubscriptionFilter?: string;
   /** The same as `subscriptionOptions`, for the reply subscription */

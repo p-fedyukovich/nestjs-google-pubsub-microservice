@@ -954,6 +954,165 @@ describe('GCPubSubClient', () => {
     });
   });
 
+  describe('ephemeralReplies', () => {
+    const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+    const replyOptions = {
+      topic: 'topic',
+      replyTopic: 'reply_topic',
+      replySubscription: 'reply_subscription',
+      ephemeralReplies: true,
+    };
+    // The names the client created its reply topic and subscription with
+    const created = () => {
+      const [topicName, subscriptionName, options] =
+        pubsub.createSubscription.lastCall.args;
+      return { topicName, subscriptionName, options };
+    };
+
+    it('should create a reply topic and subscription of its own, with the same random suffix', async () => {
+      client = getInstance(replyOptions);
+      await client.connect();
+
+      const { topicName, subscriptionName } = created();
+      const suffix = topicName.slice('reply_topic-'.length);
+      expect(topicName).to.match(new RegExp(`^reply_topic-${UUID}$`));
+      expect(subscriptionName).to.eq(`reply_subscription-${suffix}`);
+      expect(pubsub.topic.calledWith(topicName)).to.be.true;
+      expect(client['replyTopicName']).to.eq(topicName);
+      expect(client['replySubscriptionName']).to.eq(subscriptionName);
+    });
+
+    it('should give the reply subscription an expiration and a retention that Pub/Sub accepts', async () => {
+      client = getInstance(replyOptions);
+      await client.connect();
+
+      expect(created().options).to.eql({
+        messageRetentionDuration: { seconds: 3600 },
+        expirationPolicy: { ttl: { seconds: 86400 } },
+      });
+    });
+
+    it('should let replySubscriptionOptions and replySubscriptionFilter override and extend them', async () => {
+      client = getInstance({
+        ...replyOptions,
+        replySubscriptionOptions: {
+          expirationPolicy: { ttl: { seconds: 172800 } },
+          ackDeadlineSeconds: 30,
+        },
+        replySubscriptionFilter: 'attributes.tenant = "acme"',
+      });
+      await client.connect();
+
+      expect(created().options).to.eql({
+        messageRetentionDuration: { seconds: 3600 },
+        expirationPolicy: { ttl: { seconds: 172800 } },
+        ackDeadlineSeconds: 30,
+        filter: 'attributes.tenant = "acme"',
+      });
+    });
+
+    it('should scope the names with scopedEnvKey', async () => {
+      client = getInstance({ ...replyOptions, scopedEnvKey: 'dev-' });
+      await client.connect();
+
+      expect(created().topicName).to.match(
+        new RegExp(`^dev-reply_topic-${UUID}$`),
+      );
+    });
+
+    it('should create them even when init is false', async () => {
+      client = getInstance({ ...replyOptions, init: false });
+      await client.connect();
+
+      expect(pubsub.createSubscription.calledOnce).to.be.true;
+      // The reply topic: the topic named in topic is only checked
+      expect(topicMock.create.calledOnce).to.be.true;
+      expect(subscriptionMock.exists.called).to.be.false;
+    });
+
+    it('should send requests with the reply topic of the connection in replyTo', async () => {
+      client = getInstance(replyOptions);
+      await client.connect();
+
+      client['publish']({ pattern: 'p', data: 1 }, () => {});
+
+      expect(
+        topicMock.publishMessage.lastCall.args[0].attributes.replyTo,
+      ).to.eq(created().topicName);
+    });
+
+    it('should delete the reply subscription, then the reply topic, on close', async () => {
+      client = getInstance(replyOptions);
+      await client.connect();
+      const { topicName, subscriptionName } = created();
+
+      await client.close();
+
+      expect(pubsub.subscription.calledWith(subscriptionName)).to.be.true;
+      expect(pubsub.topic.lastCall.args[0]).to.eq(topicName);
+      expect(subscriptionMock.delete.calledOnce).to.be.true;
+      expect(topicMock.delete.calledOnce).to.be.true;
+      expect(subscriptionMock.delete.calledBefore(topicMock.delete)).to.be.true;
+      expect(subscriptionMock.close.calledBefore(subscriptionMock.delete)).to.be
+        .true;
+      expect(topicMock.delete.calledBefore(pubsub.close)).to.be.true;
+      expect(client['replyTopicName']).to.eq('reply_topic');
+    });
+
+    it('should name new ones on the next connection', async () => {
+      client = getInstance(replyOptions);
+      await client.connect();
+      const first = created().topicName;
+      await client.close();
+
+      await client.connect();
+
+      expect(created().topicName).to.match(new RegExp(`^reply_topic-${UUID}$`));
+      expect(created().topicName).to.not.eq(first);
+    });
+
+    it('should delete the reply topic when creating the subscription fails', async () => {
+      client = getInstance(replyOptions);
+      pubsub.createSubscription.rejects(new Error('PERMISSION_DENIED'));
+      subscriptionMock.delete.rejects({ code: 5, message: 'NOT_FOUND' });
+
+      let error: Error | undefined;
+      try {
+        await client.connect();
+      } catch (err) {
+        error = err as Error;
+      }
+
+      expect(error?.message).to.eq('PERMISSION_DENIED');
+      expect(topicMock.delete.calledOnce).to.be.true;
+      expect(pubsub.topic.lastCall.args[0]).to.match(
+        new RegExp(`^reply_topic-${UUID}$`),
+      );
+    });
+
+    it('should not delete the configured reply topic when the connection fails before naming its own', async () => {
+      client = getInstance(replyOptions);
+      topicMock.create.onFirstCall().rejects(new Error('PERMISSION_DENIED'));
+
+      try {
+        await client.connect();
+      } catch {}
+
+      expect(topicMock.delete.called).to.be.false;
+      expect(subscriptionMock.delete.called).to.be.false;
+    });
+
+    it('should not delete anything without ephemeralReplies', async () => {
+      client = getInstance({ ...replyOptions, ephemeralReplies: false });
+      await client.connect();
+      await client.close();
+
+      expect(pubsub.topic.calledWith('reply_topic')).to.be.true;
+      expect(topicMock.delete.called).to.be.false;
+      expect(subscriptionMock.delete.called).to.be.false;
+    });
+  });
+
   describe('close while connecting', () => {
     it('should wait for the connection and close what it created', async () => {
       client = getInstance({
@@ -1514,6 +1673,7 @@ describe('GCPubSubClient', () => {
       close: sandbox.stub().callsFake((callback) => callback()),
       on: sandbox.stub().returnsThis(),
       exists: sandbox.stub().resolves([true]),
+      delete: sandbox.stub().resolves(),
     };
 
     topicMock = {
@@ -1522,11 +1682,13 @@ describe('GCPubSubClient', () => {
       publishMessage: sandbox.stub().resolves(),
       resumePublishing: sandbox.stub(),
       exists: sandbox.stub().resolves([true]),
+      delete: sandbox.stub().resolves(),
       subscription: sandbox.stub().returns(subscriptionMock),
     };
 
     pubsub = {
       topic: sandbox.stub().callsFake(() => topicMock),
+      subscription: sandbox.stub().callsFake(() => subscriptionMock),
       close: sandbox.stub().callsFake((callback) => callback()),
       createSubscription: sandbox.stub().resolves([subscriptionMock]),
     };

@@ -176,6 +176,7 @@ server.on('error', (error) => {
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `replyTopic`               | none    | The topic servers publish responses to. Required for `send()`                                                                                                                                                                                                                               |
 | `replySubscription`        | none    | The subscription the client reads responses from. Required for `send()`. Every client instance needs its own (see [Multiple client instances](#multiple-client-instances))                                                                                                                  |
+| `ephemeralReplies`         | `false` | If `true`, each connection creates its own reply topic and subscription, named after `replyTopic` and `replySubscription` with a random suffix, and `close()` deletes them. Instances can then share one configuration (see [Multiple client instances](#multiple-client-instances))        |
 | `replySubscriptionFilter`  | none    | The same as `subscriptionFilter`, for the reply subscription                                                                                                                                                                                                                                |
 | `replySubscriptionOptions` | `{}`    | The same as `subscriptionOptions`, for the reply subscription                                                                                                                                                                                                                               |
 | `useAttributes`            | `false` | If `true`, `pattern`, `id` and `replyTo` are sent in message attributes instead of the body (see [Message format](#message-format))                                                                                                                                                         |
@@ -314,7 +315,7 @@ The server compares Pub/Sub's clock with its own, so keep its clock in sync. A m
 
 ### Multiple client instances
 
-Every client instance that sends requests with `send()` must have its own `replyTopic` and `replySubscription`, for example with the pod or host name as a suffix. The server publishes each reply to the `replyTo` topic of the request, so it reaches the instance that sent the request. A client acknowledges and drops a reply whose id none of its pending requests has, like NestJS's built-in transports do: it was answered already, or it stopped waiting. Instances that share a reply subscription would therefore drop each other's replies.
+Every client instance that sends requests with `send()` must have its own `replyTopic` and `replySubscription`, for example with the pod or host name as a suffix, or use [ephemeral ones](#ephemeral-reply-topics-and-subscriptions). The server publishes each reply to the `replyTo` topic of the request, so it reaches the instance that sent the request. A client acknowledges and drops a reply whose id none of its pending requests has, like NestJS's built-in transports do: it was answered already, or it stopped waiting. Instances that share a reply subscription would therefore drop each other's replies.
 
 ```typescript
 const instance = process.env.HOSTNAME; // e.g. the pod name
@@ -327,6 +328,24 @@ new GCPubSubClient({
 ```
 
 Reply topics and subscriptions created for instances that no longer run are not removed by the library. Clean them up, or give the reply subscriptions an [expiration policy](https://cloud.google.com/pubsub/docs/subscription-properties#expiration_period).
+
+#### Ephemeral reply topics and subscriptions
+
+With `ephemeralReplies: true`, instances can share one configuration. Each connection creates a reply topic and subscription of its own, named after `replyTopic` and `replySubscription` with the same random suffix (`cats_topic_reply-<uuid>`), and `close()` deletes them, so a restarted instance never reuses them:
+
+```typescript
+new GCPubSubClient({
+  topic: 'cats_topic',
+  replyTopic: 'cats_topic_reply',
+  replySubscription: 'cats_subscription_reply',
+  ephemeralReplies: true,
+});
+```
+
+- They are created even when `init` is `false`, and `checkExistence` doesn't apply to them. The client needs permission to create and delete topics and subscriptions, for example with the `roles/pubsub.editor` role.
+- The subscription is created with a message retention of 1 hour and an [expiration policy](https://cloud.google.com/pubsub/docs/subscription-properties#expiration_period) of 1 day, the shortest Pub/Sub allows, so that one left behind by an instance that stopped without `close()` is removed after a day without a subscriber. `replySubscriptionOptions` overrides them. Pub/Sub requires the expiration to be at least the message retention.
+- Topics don't expire, so a topic left behind by such an instance stays. Delete the reply topics with no subscription now and then, or call `client.close()` on shutdown (see [Shutdown](#shutdown)).
+- A reply published after `close()` fails on the server with a `NOT_FOUND` error, which it logs.
 
 ## Topics and subscriptions
 

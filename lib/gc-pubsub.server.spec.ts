@@ -37,6 +37,14 @@ describe('GCPubSubServer', () => {
     data: Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)),
   });
 
+  // Makes the next publishes of topicMock wait until resolve() is called
+  const pendingPublish = () => {
+    let resolve: () => void;
+    const promise = new Promise<void>((done) => (resolve = done));
+    topicMock.publishMessage.returns(promise);
+    return { resolve: () => resolve() };
+  };
+
   const simulateMessageEvent = async (
     server: GCPubSubServer,
     message: Message,
@@ -452,22 +460,34 @@ describe('GCPubSubServer', () => {
       );
     });
 
-    it('should flush the topic instances that published replies', async () => {
+    it('should flush the topic instances that are publishing replies', async () => {
       server = getInstance({});
       await server.listen(() => {});
-      await server.sendMessage({}, 'replyTo', '1');
+      const published = pendingPublish();
+      const reply = server.sendMessage({}, 'replyTo', '1');
       // A topic created after the reply holds none of its batches
       const otherTopic = { flush: sandbox.stub().callsFake((cb) => cb()) };
       pubsub.topic.returns(otherTopic);
       await server.close();
       expect(topicMock.flush.calledOnce).to.be.true;
       expect(otherTopic.flush.called).to.be.false;
+      published.resolve();
+      await reply;
+    });
+
+    it('should not flush a topic whose replies are published', async () => {
+      server = getInstance({});
+      await server.listen(() => {});
+      await server.sendMessage({}, 'replyTo', '1');
+      await server.close();
+      expect(topicMock.flush.called).to.be.false;
     });
 
     it('should log a subscription that fails to close and still release the rest', async () => {
       server = getInstance({});
       await server.listen(() => {});
-      await server.sendMessage({}, 'replyTo', '1');
+      const published = pendingPublish();
+      const reply = server.sendMessage({}, 'replyTo', '1');
       subscriptionMock.close.callsFake((callback: (err: Error) => void) =>
         callback(new Error('unavailable')),
       );
@@ -481,6 +501,8 @@ describe('GCPubSubServer', () => {
       ).to.be.true;
       expect(topicMock.flush.calledOnce).to.be.true;
       expect(pubsub.close.calledOnce).to.be.true;
+      published.resolve();
+      await reply;
     });
 
     describe('with a message being handled', () => {
@@ -1112,7 +1134,56 @@ describe('GCPubSubServer', () => {
         const correlationId = '0';
 
         await server.sendMessage(message, replyTo, correlationId);
-        expect(Array.from(server['replyTopics'].keys())).to.deep.eq(['test']);
+        expect(pubsub.topic.lastCall.args[0]).to.eq('test');
+      });
+    });
+
+    describe('the reply topics it keeps', () => {
+      it('should drop a topic once its reply is published', async () => {
+        await server.sendMessage({}, 'reply-a', '1');
+
+        expect(server['replyTopics'].size).to.eq(0);
+        expect(server['replyTopicPublishes'].size).to.eq(0);
+      });
+
+      it('should drop a topic whose reply failed to publish', async () => {
+        topicMock.publishMessage.rejects(new Error('NOT_FOUND'));
+
+        let error: Error | undefined;
+        try {
+          await server.sendMessage({}, 'reply-a', '1');
+        } catch (err) {
+          error = err as Error;
+        }
+
+        expect(error?.message).to.eq('NOT_FOUND');
+        expect(server['replyTopics'].size).to.eq(0);
+      });
+
+      it('should share one topic instance between the replies being published to it', async () => {
+        const published = pendingPublish();
+        const first = server.sendMessage({}, 'reply-a', '1');
+        const second = server.sendMessage({}, 'reply-a', '2');
+
+        expect(pubsub.topic.withArgs('reply-a').callCount).to.eq(1);
+        expect(server['replyTopicPublishes'].get('reply-a')).to.eq(2);
+
+        published.resolve();
+        await Promise.all([first, second]);
+        expect(server['replyTopics'].size).to.eq(0);
+      });
+
+      it('should keep a topic while a reply to it is still being published', async () => {
+        const published = pendingPublish();
+        const pending = server.sendMessage({}, 'reply-a', '1');
+        topicMock.publishMessage.resolves();
+        await server.sendMessage({}, 'reply-a', '2');
+
+        expect(server['replyTopics'].has('reply-a')).to.be.true;
+
+        published.resolve();
+        await pending;
+        expect(server['replyTopics'].size).to.eq(0);
       });
     });
   });

@@ -209,6 +209,12 @@ getNotifications(@Payload() data: number[], @Ctx() context: GCPubSubContext) {
 }
 ```
 
+#### Streamed replies
+
+A `@MessagePattern` handler that returns an Observable answers with one reply per value, and `send()` emits them in the same order. Pub/Sub does not keep messages in order, so the server numbers the replies to a request in a `seq` attribute (`0`, `1`, `2`, …), next to the `id` attribute and a `stream` attribute that tells apart the servers answering the same request (one per subscription of the topic). The client holds a reply until every earlier one from the same server has been emitted. It completes once the last reply and every one before it have arrived, and drops a reply that Pub/Sub delivers again. The reply subscription doesn't need message ordering for this.
+
+A client that receives replies without a `seq` attribute, from a server on an older version of this library or one that isn't NestJS, emits them as they arrive. Their order is then not guaranteed: the last reply can complete the stream before earlier values arrive, which are then dropped.
+
 #### Multiple client instances
 
 Every client instance that sends requests with `send()` must have its own `replyTopic` and `replySubscription`, for example with the pod or host name as a suffix. The server publishes each reply to the `replyTo` topic of the request, so it reaches the instance that sent the request. A client acknowledges and drops a reply whose id none of its pending requests has, like NestJS's built-in transports do: it was answered already, or it stopped waiting. Instances that share a reply subscription would therefore drop each other's replies.

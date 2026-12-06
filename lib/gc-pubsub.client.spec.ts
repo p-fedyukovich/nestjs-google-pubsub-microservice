@@ -597,6 +597,167 @@ describe('GCPubSubClient', () => {
         ).to.be.true;
       });
     });
+
+    describe('when the replies of a stream arrive out of order', () => {
+      const reply = (body: object, attributes: Record<string, string>) => ({
+        data: Buffer.from(JSON.stringify({ id, ...body })),
+        attributes,
+      });
+
+      // Subscribes to a request the way ClientProxy#send() does, and returns
+      // the values it emits and how it ends
+      const request = () => {
+        const result = {
+          values: [] as unknown[],
+          error: undefined as unknown,
+          completed: false,
+        };
+        const callback = client['createObserver']({
+          next: (value: unknown) => result.values.push(value),
+          error: (err: unknown) => (result.error = err),
+          complete: () => (result.completed = true),
+        } as any);
+        const teardown = client['publish']({ pattern: 'p', data: 1 }, callback);
+        return { result, teardown };
+      };
+
+      beforeEach(() => {
+        client = getInstance({
+          replyTopic: 'replyTopic',
+          replySubscription: 'replySubscription',
+        });
+        (client as any).topic = topicMock;
+        sandbox
+          .stub(client, 'assignPacketId' as any)
+          .callsFake((packet) => Object.assign(packet, { id }));
+      });
+
+      it('should emit every value in order and complete after the last one', async () => {
+        const { result } = request();
+
+        await client.handleResponse(
+          reply(
+            { response: 5, isDisposed: true },
+            { id, stream: 'a', seq: '4' },
+          ),
+        );
+        await client.handleResponse(
+          reply({ response: 3 }, { id, stream: 'a', seq: '2' }),
+        );
+        await client.handleResponse(
+          reply({ response: 1 }, { id, stream: 'a', seq: '0' }),
+        );
+        expect(result.values).to.eql([1]);
+        await client.handleResponse(
+          reply({ response: 4 }, { id, stream: 'a', seq: '3' }),
+        );
+        await client.handleResponse(
+          reply({ response: 2 }, { id, stream: 'a', seq: '1' }),
+        );
+
+        expect(result.values).to.eql([1, 2, 3, 4, 5]);
+        expect(result.completed).to.be.true;
+        expect(client['replySequences'].size).to.eq(0);
+      });
+
+      it('should drop a reply that is delivered again', async () => {
+        const { result } = request();
+
+        await client.handleResponse(
+          reply({ response: 1 }, { id, stream: 'a', seq: '0' }),
+        );
+        await client.handleResponse(
+          reply({ response: 3 }, { id, stream: 'a', seq: '2' }),
+        );
+        expect(
+          await client.handleResponse(
+            reply({ response: 1 }, { id, stream: 'a', seq: '0' }),
+          ),
+        ).to.be.true;
+        expect(
+          await client.handleResponse(
+            reply({ response: 3 }, { id, stream: 'a', seq: '2' }),
+          ),
+        ).to.be.true;
+        await client.handleResponse(
+          reply({ isDisposed: true }, { id, stream: 'a', seq: '3' }),
+        );
+        await client.handleResponse(
+          reply({ response: 2 }, { id, stream: 'a', seq: '1' }),
+        );
+
+        expect(result.values).to.eql([1, 2, 3]);
+        expect(result.completed).to.be.true;
+      });
+
+      it('should fail only once every earlier value has been emitted', async () => {
+        const { result } = request();
+
+        await client.handleResponse(
+          reply(
+            { err: 'boom', isDisposed: true },
+            { id, stream: 'a', seq: '1' },
+          ),
+        );
+        expect(result.error).to.be.undefined;
+        await client.handleResponse(
+          reply({ response: 1 }, { id, stream: 'a', seq: '0' }),
+        );
+
+        expect(result.values).to.eql([1]);
+        expect(result.error).to.eq('boom');
+      });
+
+      it('should forget the replies held for a request that stopped waiting', async () => {
+        const { result, teardown } = request();
+
+        await client.handleResponse(
+          reply({ response: 2 }, { id, stream: 'a', seq: '1' }),
+        );
+        expect(client['replySequences'].size).to.eq(1);
+        teardown();
+
+        expect(client['replySequences'].size).to.eq(0);
+        expect(
+          await client.handleResponse(
+            reply({ response: 1 }, { id, stream: 'a', seq: '0' }),
+          ),
+        ).to.be.false;
+        expect(result.values).to.eql([]);
+      });
+
+      it('should order the replies of each server that answers the request apart', async () => {
+        const { result } = request();
+
+        await client.handleResponse(
+          reply({ response: 2 }, { id, stream: 'a', seq: '1' }),
+        );
+        await client.handleResponse(
+          reply({ response: 10 }, { id, stream: 'b', seq: '0' }),
+        );
+        await client.handleResponse(
+          reply({ response: 1 }, { id, stream: 'a', seq: '0' }),
+        );
+        await client.handleResponse(
+          reply({ response: 20 }, { id, stream: 'b', seq: '1' }),
+        );
+
+        expect(result.values).to.eql([10, 1, 2, 20]);
+        expect(result.completed).to.be.false;
+      });
+
+      it('should emit the replies of a server that does not number them as they arrive', async () => {
+        const { result } = request();
+
+        await client.handleResponse(reply({ response: 1 }, { id }));
+        await client.handleResponse(
+          reply({ response: 2, isDisposed: true }, { id }),
+        );
+
+        expect(result.values).to.eql([1, 2]);
+        expect(result.completed).to.be.true;
+      });
+    });
   });
 
   describe('close', () => {

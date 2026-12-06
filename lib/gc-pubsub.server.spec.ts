@@ -6,6 +6,7 @@ import { ALREADY_EXISTS } from './gc-pubsub.constants';
 import { GCPubSubOptions } from './gc-pubsub.interface';
 import { Message } from '@google-cloud/pubsub';
 import { Logger } from '@nestjs/common';
+import { from } from 'rxjs';
 
 describe('GCPubSubServer', () => {
   let server: GCPubSubServer;
@@ -409,9 +410,86 @@ describe('GCPubSubServer', () => {
           },
           attributes: {
             id: msg.id,
+            stream: sinon.match.string,
+            seq: '0',
           },
         }),
       ).to.be.true;
+    });
+
+    describe('when the handler returns a stream', () => {
+      const replies = (): Array<{
+        json: any;
+        attributes: Record<string, string>;
+      }> =>
+        topicMock.publishMessage
+          .getCalls()
+          .map((call: sinon.SinonSpyCall) => call.args[0]);
+
+      const handle = async () => {
+        await server.handleMessage(createMockMessage(msg));
+        // Nest publishes the replies of a stream from the next tick on
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      };
+
+      beforeEach(() => {
+        (server as any).messageHandlers = objectToMap({
+          [msg.pattern]: async () => from([1, 2, 3]),
+        });
+      });
+
+      it('should number its replies in the order they are published', async () => {
+        await handle();
+
+        const [{ stream }] = replies().map(({ attributes }) => attributes);
+        expect(stream).to.be.a('string').that.is.not.empty;
+        expect(
+          replies().map(({ json, attributes }) => [
+            json.response,
+            json.isDisposed,
+            attributes,
+          ]),
+        ).to.eql([
+          [1, undefined, { id: msg.id, stream, seq: '0' }],
+          [2, undefined, { id: msg.id, stream, seq: '1' }],
+          [3, true, { id: msg.id, stream, seq: '2' }],
+        ]);
+      });
+
+      it('should number the replies to each request apart', async () => {
+        await handle();
+        await handle();
+
+        const attributes = replies().map(({ attributes }) => attributes);
+        expect(attributes.map(({ seq }) => seq)).to.eql([
+          '0',
+          '1',
+          '2',
+          '0',
+          '1',
+          '2',
+        ]);
+        expect(attributes[3].stream).not.to.eq(attributes[0].stream);
+      });
+
+      it('should give the position of a reply that fails to publish to the next one', async () => {
+        topicMock.publishMessage
+          .onSecondCall()
+          .rejects(new Error('publish failed'));
+
+        await handle();
+
+        expect(
+          replies().map(({ json, attributes }) => [
+            json.response,
+            attributes.seq,
+          ]),
+        ).to.eql([
+          [1, '0'],
+          [2, '1'],
+          [3, '1'],
+        ]);
+      });
     });
 
     it('should call handler if exists in handlers object', async () => {
@@ -597,6 +675,18 @@ describe('GCPubSubServer', () => {
           },
         }),
       ).to.be.true;
+    });
+
+    it('should send the position of the reply in the stream and seq attributes', async () => {
+      await server.sendMessage({ response: 1 }, 'test', '0', {
+        stream: 's',
+        seq: 2,
+      });
+      expect(topicMock.publishMessage.lastCall.args[0].attributes).to.eql({
+        id: '0',
+        stream: 's',
+        seq: '2',
+      });
     });
 
     describe('when scopedEnvKey is defined', () => {

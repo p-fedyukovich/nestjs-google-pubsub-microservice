@@ -1,7 +1,9 @@
 # NestJS Google Cloud Pub/Sub Microservice Transport
 
 <p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo_text.svg" width="320" alt="Nest Logo" /></a>
+  <a href="https://nestjs.com/" target="_blank"><img src=".github/assets/nestjs.svg" height="100" alt="NestJS logo" /></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://cloud.google.com/pubsub" target="_blank"><img src=".github/assets/pubsub.svg" height="100" alt="Google Cloud Pub/Sub logo" /></a>
 </p>
 
 ### Google Cloud Pub/Sub

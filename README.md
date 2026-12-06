@@ -130,7 +130,7 @@ The `options` property is specific to the chosen transporter. The <strong>GCloud
   </tr>
   <tr>
     <td><code>scopedEnvKey</code></td>
-    <td>Scope topics and subscriptions to avoid losing messages when several people are working on the same code base. Will prefixes topics and subscriptions with this key (read more <a href="https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/pull/29" rel="nofollow" target="_blank">here</a>)</td>
+    <td>Scope topics and subscriptions to avoid losing messages when several people are working on the same code base. Prefixes topic and subscription names with this key. Full resource names (<code>projects/&lt;project&gt;/topics/&lt;name&gt;</code>) are used as they are (read more <a href="https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/pull/29" rel="nofollow" target="_blank">here</a>)</td>
   </tr>
   <tr>
     <td><code>gracePeriod</code></td>
@@ -215,7 +215,7 @@ const server = new GCPubSubServer({
 });
 ```
 
-The subscription is created in the client's project (`my-project`). On the client, the same options let it publish to a topic it may only publish to, while its reply topic and reply subscription are still created. Don't combine a full resource name with `scopedEnvKey`, which is prepended to it.
+The subscription is created in the client's project (`my-project`). On the client, the same options let it publish to a topic it may only publish to, while its reply topic and reply subscription are still created. `scopedEnvKey` is not added to a full resource name, since it names one exact resource.
 
 #### Messages from other publishers
 

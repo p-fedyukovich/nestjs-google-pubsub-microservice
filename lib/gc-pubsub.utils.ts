@@ -1,6 +1,21 @@
 import { PubSub, Subscription, Topic } from '@google-cloud/pubsub';
 import { GCPubSubRecord } from './gc-pubsub.record';
 
+/**
+ * Prepends the scopedEnvKey to a topic or subscription name. A full resource
+ * name (projects/<project>/topics/<name>) names one exact resource, often in
+ * a project the developer does not own, so it is used as it is.
+ */
+export function scopeName(
+  scopedEnvKey: string | null | undefined,
+  name: string,
+): string {
+  if (!scopedEnvKey || name.startsWith('projects/')) {
+    return name;
+  }
+  return `${scopedEnvKey}${name}`;
+}
+
 export async function closeSubscription(
   subscription: Subscription | null,
 ): Promise<void> {

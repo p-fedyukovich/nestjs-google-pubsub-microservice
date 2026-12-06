@@ -37,7 +37,12 @@ import {
   GC_PUBSUB_REPLY_STREAM_ATTRIBUTE,
 } from './gc-pubsub.constants';
 import { GCPubSubContext } from './gc-pubsub.context';
-import { closePubSub, closeSubscription, flushTopic } from './gc-pubsub.utils';
+import {
+  closePubSub,
+  closeSubscription,
+  flushTopic,
+  scopeName,
+} from './gc-pubsub.utils';
 import { NO_MESSAGE_HANDLER } from '@nestjs/microservices/constants';
 import { GCPubSubEvents } from './gc-pubsub.events';
 
@@ -81,13 +86,14 @@ export class GCPubSubServer
     this.clientConfig = this.options.client || GC_PUBSUB_DEFAULT_CLIENT_CONFIG;
     this.scopedEnvKey = this.options.scopedEnvKey ?? '';
 
-    this.topicName = this.options.topic || GC_PUBSUB_DEFAULT_TOPIC;
-    this.topicName = `${this.scopedEnvKey}${this.topicName}`;
-
-    this.subscriptionName =
-      this.options.subscription || GC_PUBSUB_DEFAULT_SUBSCRIPTION;
-
-    this.subscriptionName = `${this.scopedEnvKey}${this.subscriptionName}`;
+    this.topicName = scopeName(
+      this.scopedEnvKey,
+      this.options.topic || GC_PUBSUB_DEFAULT_TOPIC,
+    );
+    this.subscriptionName = scopeName(
+      this.scopedEnvKey,
+      this.options.subscription || GC_PUBSUB_DEFAULT_SUBSCRIPTION,
+    );
 
     this.subscriberConfig =
       this.options.subscriber || GC_PUBSUB_DEFAULT_SUBSCRIBER_CONFIG;

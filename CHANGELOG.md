@@ -1,3 +1,9 @@
+## [12.5.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.5.0...v12.5.1) (2026-12-06)
+
+### Bug Fixes
+
+* keep type docs in the package and fail send() without reply options ([#78](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/78)) ([58661a7](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/58661a75bf61d439bc56b0a94a2cc47b4e8af1c8))
+
 ## [12.5.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.4.1...v12.5.0) (2026-12-06)
 
 ### Features

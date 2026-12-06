@@ -1,3 +1,9 @@
+## [12.3.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.2.0...v12.3.0) (2026-12-06)
+
+### Features
+
+* let the topic be provisioned apart from the subscriptions ([#72](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/72)) ([16623a9](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/16623a94aa59d4dfe722161bd5f38149f83b3ab8))
+
 ## [12.2.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.1.2...v12.2.0) (2026-12-06)
 
 ### Features

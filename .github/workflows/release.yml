@@ -40,9 +40,8 @@ jobs:
         run: npm test
 
       - name: Start Docker Compose services
-        run: |
-          docker compose up -d
-          sleep 10
+        # Returns once the emulator passes its healthcheck
+        run: docker compose up -d --wait --wait-timeout 120
 
       - name: List Docker Containers
         run: docker ps

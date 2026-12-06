@@ -6,3 +6,10 @@ services:
     ports:
       - '8681:8681'
     restart: always
+    # The emulator answers "Ok" on / once it accepts requests.
+    # `docker compose up --wait` waits for this check.
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8681"]
+      interval: 2s
+      timeout: 2s
+      retries: 30

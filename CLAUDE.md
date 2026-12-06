@@ -31,10 +31,10 @@ npm run test:e2e -- tests/e2e/sum-gc-pubsub.spec.ts
 E2E tests need the Pub/Sub emulator on `localhost:8681`:
 
 ```bash
-docker compose up -d
+docker compose up -d --wait   # returns once the emulator passes its healthcheck
 ```
 
-The emulator image in `docker-compose.yml` is pinned to a specific `google-cloud-cli:<version>-emulators` tag. Google removes old tags over time, so if the pull fails with `not found`, bump the tag to a current one. The e2e controllers set `apiEndpoint: 'localhost:8681'` and `projectId: 'microservice'` directly. CI also sets `PUBSUB_EMULATOR_HOST=localhost:8681`.
+The emulator image in `docker-compose.yml` is pinned to a specific `google-cloud-cli:<version>-emulators` tag. Google removes old tags over time, so if the pull fails with `not found`, bump the tag to a current one. Its healthcheck runs `curl` inside the container; keep that in mind if you switch to an image without it. The e2e controllers set `apiEndpoint: 'localhost:8681'` and `projectId: 'microservice'` directly. CI also sets `PUBSUB_EMULATOR_HOST=localhost:8681`.
 
 ## Architecture
 

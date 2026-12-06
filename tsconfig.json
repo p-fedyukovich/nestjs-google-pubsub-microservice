@@ -3,7 +3,6 @@
     "module": "commonjs",
     "declaration": true,
     "strict": true,
-    "removeComments": true,
     "noLib": false,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,

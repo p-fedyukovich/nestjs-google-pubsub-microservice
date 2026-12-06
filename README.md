@@ -111,20 +111,20 @@ On `close()`, the server stops dispatching messages and waits up to `gracePeriod
 
 ### Common options
 
-| Option                | Default                       | Description                                                                                                                                                                               |
-| --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `topic`               | `'default_topic'`             | Server: the topic its subscription is attached to. Client: the topic it publishes to                                                                                                      |
-| `client`              | `{}`                          | Options of the `PubSub` client ([`ClientConfig`](https://googleapis.dev/nodejs/pubsub/latest/global.html#ClientConfig))                                                                   |
-| `publisher`           | `{}`                          | Options of the topics the transport publishes to ([`PublishOptions`](https://googleapis.dev/nodejs/pubsub/latest/global.html#PublishOptions))                                             |
-| `subscriber`          | `{}`                          | Options of the subscription the transport listens to ([`SubscriberOptions`](https://googleapis.dev/nodejs/pubsub/latest/global.html#SubscriberOptions))                                   |
-| `noAck`               | `true`                        | If `false`, messages are not acknowledged automatically (see [Message acknowledgement](#message-acknowledgement))                                                                         |
-| `init`                | `true`                        | If `false`, topics and subscriptions are not created, only checked (see [Creating topics and subscriptions](#creating-topics-and-subscriptions))                                          |
-| `checkExistence`      | `true`                        | If `false`, topics and subscriptions are not checked, only used. Applies only when `init` is `false`                                                                                      |
-| `topicInit`           | the value of `init`           | Overrides `init` for the topic named in `topic` only. The reply topic and the subscriptions still follow `init` (see [Topics owned by another project](#topics-owned-by-another-project)) |
-| `topicCheckExistence` | the value of `checkExistence` | Overrides `checkExistence` for the topic named in `topic` only. Applies only when `topicInit` is `false`                                                                                  |
-| `scopedEnvKey`        | none                          | Prefix added to every topic and subscription name (see [Scoped names](#scoped-names))                                                                                                     |
-| `serializer`          | NestJS default                | Custom serializer, as for NestJS's built-in transports                                                                                                                                    |
-| `deserializer`        | NestJS default                | Custom deserializer, as for NestJS's built-in transports                                                                                                                                  |
+| Option                | Default                       | Description                                                                                                                                                                                      |
+| --------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `topic`               | `'default_topic'`             | Server: the topic its subscription is attached to. Client: the topic it publishes to                                                                                                             |
+| `client`              | `{}`                          | Options of the `PubSub` client ([`ClientConfig`](https://googleapis.dev/nodejs/pubsub/latest/global.html#ClientConfig))                                                                          |
+| `publisher`           | `{}`                          | Options of the topics the transport publishes to ([`PublishOptions`](https://googleapis.dev/nodejs/pubsub/latest/global.html#PublishOptions))                                                    |
+| `subscriber`          | `{}`                          | Options of the subscription the transport listens to ([`SubscriberOptions`](https://googleapis.dev/nodejs/pubsub/latest/global.html#SubscriberOptions))                                          |
+| `noAck`               | `true`                        | Server: if `false`, messages are not acknowledged automatically (see [Message acknowledgement](#message-acknowledgement)). The client ignores it and always acknowledges the replies it receives |
+| `init`                | `true`                        | If `false`, topics and subscriptions are not created, only checked (see [Creating topics and subscriptions](#creating-topics-and-subscriptions))                                                 |
+| `checkExistence`      | `true`                        | If `false`, topics and subscriptions are not checked, only used. Applies only when `init` is `false`                                                                                             |
+| `topicInit`           | the value of `init`           | Overrides `init` for the topic named in `topic` only. The reply topic and the subscriptions still follow `init` (see [Topics owned by another project](#topics-owned-by-another-project))        |
+| `topicCheckExistence` | the value of `checkExistence` | Overrides `checkExistence` for the topic named in `topic` only. Applies only when `topicInit` is `false`                                                                                         |
+| `scopedEnvKey`        | none                          | Prefix added to every topic and subscription name (see [Scoped names](#scoped-names))                                                                                                            |
+| `serializer`          | NestJS default                | Custom serializer, as for NestJS's built-in transports                                                                                                                                           |
+| `deserializer`        | NestJS default                | Custom deserializer, as for NestJS's built-in transports                                                                                                                                         |
 
 ### Server options
 
@@ -174,7 +174,7 @@ getNotifications(@Payload() data: number[], @Ctx() context: GCPubSubContext) {
 
 Pub/Sub redelivers a message until a subscriber [acknowledges](https://cloud.google.com/pubsub/docs/subscriber#at-least-once-delivery) it. By default (`noAck: true`) the server acknowledges a message once its handler has run. If an event handler fails, the server nacks the message and Pub/Sub redelivers it. A request whose handler fails is acknowledged anyway, since the client has already received the error as the response.
 
-To acknowledge messages yourself, set `noAck` to `false`:
+To acknowledge messages yourself, set `noAck` to `false` on the server. The client always acknowledges the replies it receives, also when the same options object sets `noAck` to `false`, since no handler sees them:
 
 ```typescript
 new GCPubSubServer({

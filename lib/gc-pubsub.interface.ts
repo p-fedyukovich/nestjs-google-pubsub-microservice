@@ -33,8 +33,10 @@ export interface GCPubSubCommonOptions {
   /** Options of the subscription the transport listens to */
   subscriber?: SubscriberOptions;
   /**
-   * If `false`, messages are not acknowledged automatically. Defaults to
-   * `true`.
+   * Server: if `false`, messages are not acknowledged automatically, and
+   * handlers acknowledge them through `GCPubSubContext`. Defaults to `true`.
+   * It has no effect on the client, which acknowledges every reply it
+   * receives.
    */
   noAck?: boolean;
   /**

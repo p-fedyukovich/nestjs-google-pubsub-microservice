@@ -22,7 +22,9 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "format": "prettier --write \"**/*.ts\"",
+    "format:check": "prettier --check \"**/*.ts\"",
     "lint": "eslint 'lib/**/*.ts' --fix",
+    "lint:check": "eslint 'lib/**/*.ts'",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
     "test:e2e": "vitest run --config ./tests/vitest.e2e.config.mts",

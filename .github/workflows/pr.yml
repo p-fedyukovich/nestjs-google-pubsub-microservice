@@ -16,6 +16,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The npm scripts lint and format fix files in place, so CI runs the
+      # read-only variants. The pre-commit hook only runs prettier.
+      - name: Lint
+        run: npm run lint:check
+
+      - name: Check formatting
+        run: npm run format:check
+
       - name: Build
         run: npm run build --if-present
 

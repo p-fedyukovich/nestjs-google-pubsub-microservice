@@ -134,8 +134,9 @@ export class GCPubSubServer
 
   public async listen(callback: () => void) {
     this.isClosing = false;
-    this.client = this.createClient();
-    const topic = this.client.topic(this.topicName);
+    const client = this.createClient();
+    this.client = client;
+    const topic = client.topic(this.topicName);
 
     await this.ensureResource(
       'topic',
@@ -162,7 +163,7 @@ export class GCPubSubServer
       subscription,
       () =>
         createSubscription(
-          this.client,
+          client,
           subscription,
           this.topicName,
           this.subscriptionName,
@@ -172,11 +173,11 @@ export class GCPubSubServer
     );
 
     this.pendingEventListeners.forEach(({ event, callback }) => {
-      this.subscription.on(event, callback as any);
+      subscription.on(event, callback as any);
     });
     this.pendingEventListeners = [];
 
-    this.subscription
+    subscription
       .on('message', (message: Message) => {
         if (this.isClosing) {
           // Neither acked nor nacked: closing the subscription nacks it, so
@@ -220,7 +221,7 @@ export class GCPubSubServer
     if (this.messagesInFlight.size === 0) {
       return;
     }
-    let timer: NodeJS.Timeout;
+    let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       Promise.allSettled(this.messagesInFlight),
       new Promise((resolve) => {
@@ -327,7 +328,8 @@ export class GCPubSubServer
       }
     }
 
-    if (!isJson) {
+    // Only a JSON body has been deserialized into a packet
+    if (packet === undefined) {
       this.logger.error(
         `Unsupported JSON message data format for message '${message.id}'`,
       );
@@ -431,7 +433,7 @@ export class GCPubSubServer
     id: string,
     position?: { stream: string; seq: number },
   ): Promise<void> {
-    Object.assign(message, { id });
+    Object.assign(message as object, { id });
 
     const outgoingResponse = this.serializer.serialize(
       message as unknown as OutgoingResponse,

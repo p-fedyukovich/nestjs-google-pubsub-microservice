@@ -47,6 +47,7 @@ export class GCPubSubRecordBuilder<TData> {
   }
 
   public build(): GCPubSubRecord<TData> {
-    return new GCPubSubRecord(this.data, this.options);
+    // A builder given no data builds a record without any, as before
+    return new GCPubSubRecord(this.data as TData, this.options);
   }
 }

@@ -171,9 +171,10 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   }
 
   protected async createConnection(): Promise<PubSub> {
-    this.client = this.createClient();
+    const client = this.createClient();
+    this.client = client;
 
-    const topic = this.client.topic(this.topicName, this.publisherConfig);
+    const topic = client.topic(this.topicName, this.publisherConfig);
     this.topic = topic;
 
     await this.ensureResource(
@@ -184,21 +185,22 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       { init: this.topicInit, checkExistence: this.topicCheckExistence },
     );
 
-    if (this.replyTopicName && this.replySubscriptionName) {
+    const { replyTopicName, replySubscriptionName } = this;
+    if (replyTopicName && replySubscriptionName) {
       // The reply topic and subscription follow init and checkExistence
       const mode = { init: this.init, checkExistence: this.checkExistence };
-      const replyTopic = this.client.topic(this.replyTopicName);
+      const replyTopic = client.topic(replyTopicName);
 
       await this.ensureResource(
         'topic',
-        this.replyTopicName,
+        replyTopicName,
         replyTopic,
         () => replyTopic.create(),
         mode,
       );
 
       const replySubscription = replyTopic.subscription(
-        this.replySubscriptionName,
+        replySubscriptionName,
         this.subscriberConfig,
       );
       this.replySubscription = replySubscription;
@@ -211,14 +213,14 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
 
       await this.ensureResource(
         'subscription',
-        this.replySubscriptionName,
+        replySubscriptionName,
         replySubscription,
         () =>
           createSubscription(
-            this.client,
+            client,
             replySubscription,
-            this.replyTopicName,
-            this.replySubscriptionName,
+            replyTopicName,
+            replySubscriptionName,
             subscriptionOptions,
           ),
         mode,
@@ -254,7 +256,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
         .on('error', (err: any) => this.logger.error(err));
     }
 
-    return this.client;
+    return client;
   }
 
   public createClient(): PubSub {
@@ -300,7 +302,7 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
   protected publish(
     partialPacket: ReadPacket,
     callback: (packet: WritePacket) => void,
-  ) {
+  ): () => void {
     if (!this.replyTopicName || !this.replySubscriptionName) {
       // No reply could reach this client: fail now instead of publishing a
       // request that is never answered
@@ -309,7 +311,8 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
           'GCPubSubClient needs the replyTopic and replySubscription options to send() requests. Use emit() to publish events without them',
         ),
       });
-      return;
+      // Nothing was registered or started, so nothing to tear down
+      return () => {};
     }
 
     try {
@@ -372,6 +375,8 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
       };
     } catch (err) {
       callback({ err });
+      // Thrown before the request was registered or its timer started
+      return () => {};
     }
   }
 
@@ -457,8 +462,8 @@ export class GCPubSubClient extends ClientProxy<GCPubSubEvents> {
     }
     state.received.set(seq, packet);
 
-    while (state.received.has(state.next)) {
-      const next = state.received.get(state.next);
+    let next: WritePacket | undefined;
+    while ((next = state.received.get(state.next)) !== undefined) {
       state.received.delete(state.next);
       state.next++;
 

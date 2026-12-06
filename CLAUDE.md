@@ -65,4 +65,4 @@ E2E fixtures: `tests/src/*.controller.ts` are HTTP controllers that wrap a `GCPu
 - After each release, semantic-release itself commits `package.json`, `package-lock.json` and `CHANGELOG.md` back to `master` as `chore(release): X.Y.Z [skip ci]`. Don't edit `version` or `CHANGELOG.md` by hand.
 - Never write the literal skip markers (`[skip ci]`, `[ci skip]`, `[no ci]`) anywhere in your own commit messages, including the body. GitHub skips all workflows for that commit, so a PR gets no checks.
 - Release auth uses no long-lived secrets. npm publishes through trusted publishing (OIDC), set up on npmjs.com for `release.yml`. GitHub access uses the job's built-in `GITHUB_TOKEN`. The job needs `permissions` with `contents`, `issues`, `pull-requests` write and `id-token: write`. Renaming `release.yml` breaks npm publishing until the trusted publisher on npmjs.com is updated.
-- TypeScript has `strict: true` but `strictNullChecks: false`.
+- TypeScript is `strict` (with `strictNullChecks`) in `tsconfig.json`, which covers `lib/` and the unit specs. The e2e project (`tests/tsconfig.json`) is not strict.

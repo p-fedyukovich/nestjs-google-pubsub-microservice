@@ -1,3 +1,9 @@
+## [12.5.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.4.1...v12.5.0) (2026-12-06)
+
+### Features
+
+* drop requests whose timeout ran out ([#76](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/76)) ([989412f](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/989412ffe7726788d310c30b581d2e916b452bcf))
+
 ## [12.4.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.4.0...v12.4.1) (2026-12-06)
 
 ### Bug Fixes

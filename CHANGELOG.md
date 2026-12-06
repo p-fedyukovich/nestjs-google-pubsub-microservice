@@ -1,3 +1,9 @@
+## [12.4.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.4.0...v12.4.1) (2026-12-06)
+
+### Bug Fixes
+
+* leave full resource names unscoped ([#75](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/75)) ([8e9fc37](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/8e9fc373abfb2911bf4d339651d4915507f57db8))
+
 ## [12.4.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.3.1...v12.4.0) (2026-12-06)
 
 ### Features

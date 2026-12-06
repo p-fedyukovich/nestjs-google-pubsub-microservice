@@ -1,3 +1,9 @@
+## [12.4.0](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.3.1...v12.4.0) (2026-12-06)
+
+### Features
+
+* **server:** route messages from non-nest publishers ([#74](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/issues/74)) ([a36f382](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/commit/a36f382937d0eb3771740c3a17ed0763972e85cc))
+
 ## [12.3.1](https://github.com/p-fedyukovich/nestjs-google-pubsub-microservice/compare/v12.3.0...v12.3.1) (2026-12-06)
 
 ### Bug Fixes
